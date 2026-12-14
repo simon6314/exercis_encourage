@@ -387,6 +387,11 @@ document.addEventListener('DOMContentLoaded', () => {
     localStorage.setItem('fitspark_state', JSON.stringify(state));
   }
 
+  // 顯示資料前先轉成純文字：雲端資料被別人塞了程式碼也不會被執行
+  const escHtml = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const safeId = v => String(v ?? '').replace(/[^\w-]/g, '');
+  const num = v => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
+
   function loadStateFromStorage() {
     const stored = localStorage.getItem('fitspark_state');
     if (stored) {
@@ -3506,19 +3511,19 @@ document.addEventListener('DOMContentLoaded', () => {
           fav.type === w.type && fav.name === w.name && fav.duration === w.duration && fav.calories === w.calories
         );
         return `
-          <div class="list-item" data-id="${w.id}">
+          <div class="list-item" data-id="${safeId(w.id)}">
             <div class="item-meta">
-              <span class="item-title">${getWorkoutDisplayName(w.type, w.name)}</span>
-              <span class="item-subtitle">${w.duration} 分鐘 &bull; 強度: ${getIntensityDisplayName(w.intensity)}</span>
+              <span class="item-title">${escHtml(getWorkoutDisplayName(w.type, w.name))}</span>
+              <span class="item-subtitle">${num(w.duration)} 分鐘 &bull; 強度: ${getIntensityDisplayName(w.intensity)}</span>
             </div>
             <div class="item-right">
-              <span class="item-value" style="color: var(--accent-orange);">${w.calories} kcal</span>
-              <button class="btn-fav-item ${isFav ? 'is-fav' : ''}" onclick="toggleFavoriteWorkout('${w.id}')" title="${isFav ? '從常用中移除' : '加入常用'}">
+              <span class="item-value" style="color: var(--accent-orange);">${num(w.calories)} kcal</span>
+              <button class="btn-fav-item ${isFav ? 'is-fav' : ''}" onclick="toggleFavoriteWorkout('${safeId(w.id)}')" title="${isFav ? '從常用中移除' : '加入常用'}">
                 <svg width="16" height="16" viewBox="0 0 24 24" ${isFav ? 'fill="currentColor"' : 'fill="none"'} stroke="currentColor" stroke-width="2">
                   <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon>
                 </svg>
               </button>
-              <button class="btn-delete-item" onclick="deleteWorkout('${w.id}')" title="刪除此紀錄">
+              <button class="btn-delete-item" onclick="deleteWorkout('${safeId(w.id)}')" title="刪除此紀錄">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                   <polyline points="3 6 5 6 21 6"></polyline>
                   <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
@@ -3545,19 +3550,19 @@ document.addEventListener('DOMContentLoaded', () => {
           fav.name === f.name && fav.calories === f.calories && fav.protein === f.protein && fav.carbs === f.carbs && fav.fat === f.fat
         );
         return `
-          <div class="list-item" data-id="${f.id}">
+          <div class="list-item" data-id="${safeId(f.id)}">
             <div class="item-meta">
-              <span class="item-title">${f.name}</span>
-              <span class="item-subtitle">蛋: ${f.protein}g &bull; 碳: ${f.carbs}g &bull; 脂: ${f.fat}g</span>
+              <span class="item-title">${escHtml(f.name)}</span>
+              <span class="item-subtitle">蛋: ${num(f.protein)}g &bull; 碳: ${num(f.carbs)}g &bull; 脂: ${num(f.fat)}g</span>
             </div>
             <div class="item-right">
-              <span class="item-value" style="color: var(--accent-green);">${f.calories} kcal</span>
-              <button class="btn-fav-item ${isFav ? 'is-fav' : ''}" onclick="toggleFavoriteDiet('${f.id}')" title="${isFav ? '從常用中移除' : '加入常用'}">
+              <span class="item-value" style="color: var(--accent-green);">${num(f.calories)} kcal</span>
+              <button class="btn-fav-item ${isFav ? 'is-fav' : ''}" onclick="toggleFavoriteDiet('${safeId(f.id)}')" title="${isFav ? '從常用中移除' : '加入常用'}">
                 <svg width="16" height="16" viewBox="0 0 24 24" ${isFav ? 'fill="currentColor"' : 'fill="none"'} stroke="currentColor" stroke-width="2">
                   <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon>
                 </svg>
               </button>
-              <button class="btn-delete-item" onclick="deleteFood('${f.id}')" title="刪除此紀錄">
+              <button class="btn-delete-item" onclick="deleteFood('${safeId(f.id)}')" title="刪除此紀錄">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                   <polyline points="3 6 5 6 21 6"></polyline>
                   <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
@@ -3811,8 +3816,8 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     el.favoriteWorkoutChips.innerHTML = list.map((w, idx) => `
       <div class="fav-item-chip workout-chip" onclick="addFavoriteWorkoutToToday(${idx})" title="點擊直接登錄今日">
-        <span class="chip-name">${getWorkoutDisplayName(w.type, w.name)}</span>
-        <span class="chip-meta">${w.duration}分鐘 &bull; ${w.calories}kcal</span>
+        <span class="chip-name">${escHtml(getWorkoutDisplayName(w.type, w.name))}</span>
+        <span class="chip-meta">${num(w.duration)}分鐘 &bull; ${num(w.calories)}kcal</span>
       </div>
     `).join('');
   }
@@ -3826,8 +3831,8 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     el.favoriteDietChips.innerHTML = list.map((f, idx) => `
       <div class="fav-item-chip diet-chip" onclick="addFavoriteDietToToday(${idx})" title="點擊直接登錄今日">
-        <span class="chip-name" title="${f.name}">${f.name}</span>
-        <span class="chip-meta">${f.calories}kcal &bull; 蛋:${f.protein}g</span>
+        <span class="chip-name" title="${escHtml(f.name)}">${escHtml(f.name)}</span>
+        <span class="chip-meta">${num(f.calories)}kcal &bull; 蛋:${num(f.protein)}g</span>
       </div>
     `).join('');
   }
@@ -3907,7 +3912,7 @@ document.addEventListener('DOMContentLoaded', () => {
     log.workouts.push(newWorkout);
     saveStateToStorage();
     updateUI();
-    showToast(`已直接登錄常用運動：${getWorkoutDisplayName(w.type, w.name)}！`, 'success');
+    showToast(`已直接登錄常用運動：${escHtml(getWorkoutDisplayName(w.type, w.name))}！`, 'success');
     triggerConfetti();
   };
 
@@ -3928,7 +3933,7 @@ document.addEventListener('DOMContentLoaded', () => {
     log.diet.push(newFood);
     saveStateToStorage();
     updateUI();
-    showToast(`已直接登錄常用飲食：${f.name}！`, 'success');
+    showToast(`已直接登錄常用飲食：${escHtml(f.name)}！`, 'success');
     triggerConfetti();
   };
 
@@ -4224,11 +4229,11 @@ JSON Array Object 結構格式如下，且欄位名稱必須完全一致：
     
     el.aiResultTbody.innerHTML = items.map(item => `
       <tr>
-        <td><strong>${item.name}</strong></td>
-        <td>${item.calories} kcal</td>
-        <td>${item.protein}g</td>
-        <td>${item.carbs}g</td>
-        <td>${item.fat}g</td>
+        <td><strong>${escHtml(item.name)}</strong></td>
+        <td>${num(item.calories)} kcal</td>
+        <td>${num(item.protein)}g</td>
+        <td>${num(item.carbs)}g</td>
+        <td>${num(item.fat)}g</td>
       </tr>
     `).join('');
     
@@ -4460,10 +4465,10 @@ JSON Array Object 結構格式如下，其中 intensity 欄位只能是 'low'、
     
     el.aiWorkoutResultTbody.innerHTML = items.map(item => `
       <tr>
-        <td><strong>${item.name}</strong></td>
-        <td>${item.duration} 分鐘</td>
+        <td><strong>${escHtml(item.name)}</strong></td>
+        <td>${num(item.duration)} 分鐘</td>
         <td>${getIntensityDisplayName(item.intensity)}</td>
-        <td>${item.calories} kcal</td>
+        <td>${num(item.calories)} kcal</td>
       </tr>
     `).join('');
     
@@ -4738,7 +4743,8 @@ JSON Array Object 結構格式如下，其中 intensity 欄位只能是 'low'、
       
       const syncPayload = {
         logs: state.dailyLogs,
-        profile: state.profile
+        // 本機專用的設定（Gemini 金鑰、雲端網址）不上傳
+        profile: { ...state.profile, geminiApiKey: '', sheetsUrl: '' }
       };
       
       const pushRes = await postRequest(sheetsUrl, {
@@ -4920,7 +4926,7 @@ JSON Array Object 結構格式如下，其中 intensity 欄位只能是 'low'、
     
     toast.innerHTML = `
       <span>${icon}</span>
-      <span>${message}</span>
+      <span>${escHtml(message)}</span>
     `;
     
     el.toastContainer.appendChild(toast);
@@ -5255,7 +5261,7 @@ ${contextPayload}`;
           });
 
           if (response.result === 'success') {
-            el.aiCoachDeepResult.innerHTML = `🧠 <b>AI 教練：</b><br>${response.text}`;
+            el.aiCoachDeepResult.innerHTML = `🧠 <b>AI 教練：</b><br>${escHtml(response.text).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/\n/g, '<br>')}`;
             window.lastAiCoachFeedbackDate = currentActiveDate;
             showToast('AI 私教診斷已完成！', 'success');
           } else {
