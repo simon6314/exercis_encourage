@@ -71,7 +71,6 @@ document.addEventListener('DOMContentLoaded', () => {
       targetProtein: 120,
       targetCarbs: 220,
       targetFat: 60,
-      geminiApiKey: '',
       sheetsUrl: 'https://script.google.com/macros/s/AKfycbwXBXuAWhKEXLtefZ4DCpBSPwbjRL5b8JF6dcFKeJ8dkdRdvf56gNnQDnWUporcRCtW/exec'
     },
     dailyLogs: {} // Key: YYYY-MM-DD, Value: { workouts: [], diet: [] }
@@ -255,7 +254,6 @@ document.addEventListener('DOMContentLoaded', () => {
     avatarPreviewBadge: document.getElementById('avatar-preview-badge'),
     bodyMatrixGrid: document.getElementById('body-matrix-grid'),
     bodyMatrixDetails: document.getElementById('body-matrix-details'),
-    btnTriggerAiCoach: document.getElementById('btn-trigger-ai-coach'),
     btnCopyCoachPrompt: document.getElementById('btn-copy-coach-prompt'),
     aiCoachDeepResult: document.getElementById('ai-coach-deep-result'),
     insightProteinData: document.getElementById('insight-protein-data'),
@@ -3196,7 +3194,7 @@ document.addEventListener('DOMContentLoaded', () => {
         // Reset AI coaching advice text if we switched to a different active date
         if (window.lastAiCoachFeedbackDate !== currentActiveDate) {
           if (el.aiCoachDeepResult) {
-            el.aiCoachDeepResult.innerHTML = '點擊上方「即刻點評」按鈕，讓 AI 教練針對您今日的重訓、營養平衡與體態進行精準診斷...';
+            el.aiCoachDeepResult.textContent = '按上方「複製 Prompt」，貼給任何 AI（ChatGPT、Gemini、Claude…），就能得到今天的訓練與營養點評。';
           }
         }
         
@@ -4066,7 +4064,7 @@ document.addEventListener('DOMContentLoaded', () => {
     showToast('飲食記錄已刪除。', 'info');
   };
 
-  // --- AI Estimator Engine (Gemini API Integration via GAS Proxy) ---
+  // --- AI 飲食估算：複製 Prompt 給任何 AI，再把回覆貼回來匯入 ---
   if (el.btnCopyDietPrompt) {
     el.btnCopyDietPrompt.addEventListener('click', () => {
       const text = el.aiPromptInput.value.trim();
@@ -4092,7 +4090,7 @@ JSON Array Object 結構格式如下，且欄位名稱必須完全一致：
 
       navigator.clipboard.writeText(systemInstruction)
         .then(() => {
-          showToast('飲食分析 Prompt 已複製到剪貼簿！可直接貼給 Gemini 詢問。', 'success');
+          showToast('飲食分析 Prompt 已複製到剪貼簿！可以貼給任何 AI（ChatGPT、Gemini、Claude…）。', 'success');
         })
         .catch(err => {
           console.error('Failed to copy text: ', err);
@@ -4111,118 +4109,22 @@ JSON Array Object 結構格式如下，且欄位名稱必須完全一致：
     });
   }
 
-  el.btnAiEstimate.addEventListener('click', async () => {
-    const promptText = el.aiPromptInput.value.trim();
-    if (!promptText) {
-      showToast('請先輸入您吃了些什麼！', 'info');
-      return;
-    }
-    
-    // Check if user pasted a raw JSON response directly from Gemini
-    if (promptText.startsWith('[') && promptText.endsWith(']')) {
-      try {
-        const parsed = JSON.parse(promptText);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          showToast('成功偵測並解析手動貼入的 Gemini JSON 數據！', 'success');
-          displayAiResults(parsed);
-          return;
-        }
-      } catch (e) {
-        // Fall back to API if parsing fails
-      }
-    }
-    
-    el.btnAiEstimate.disabled = true;
-    el.btnAiEstimate.querySelector('span').textContent = 'AI 分析中...';
-    
-    const sheetsUrl = state.profile.sheetsUrl;
-    
-    if (!sheetsUrl) {
-      showToast('使用 AI 估算前，請先於右上角設定中填寫您的 Google Apps Script 同步網址以做為代理通道！', 'info');
-      el.settingsModal.classList.add('active');
-      el.btnAiEstimate.disabled = false;
-      el.btnAiEstimate.querySelector('span').textContent = 'AI 估算熱量與營養';
-      return;
-    }
-
-    try {
-      // Call Gemini parser via the Google Apps Script Web App proxy using POST
-      const resData = await postRequest(sheetsUrl, {
-        action: 'estimateFood',
-        text: promptText
-      });
-      
-      if (resData.result === 'success' && Array.isArray(resData.data)) {
-        displayAiResults(resData.data);
-      } else {
-        throw new Error(resData.message || 'AI 估算回傳格式不正確');
-      }
-    } catch (err) {
-      console.error('Gemini estimate via GAS error:', err);
-      showToast('AI 估算連線失敗，改用本地智慧估算引擎模擬。', 'error');
-      await simulateAiEstimation(promptText);
-    }
-    
-    el.btnAiEstimate.disabled = false;
-    el.btnAiEstimate.querySelector('span').textContent = 'AI 估算熱量與營養';
-  });
-
-  // Common food database for local smart simulator
-  const MOCK_FOOD_DB = [
-    { keywords: ['雞肉', '雞胸'], name: '舒肥雞胸肉 (100g)', calories: 120, protein: 23, carbs: 0, fat: 2.5 },
-    { keywords: ['排骨', '排骨飯', '排骨便當'], name: '排骨便當 (1個)', calories: 750, protein: 28, carbs: 90, fat: 30 },
-    { keywords: ['雞腿', '雞腿飯', '雞腿便當'], name: '烤雞腿便當 (1個)', calories: 820, protein: 32, carbs: 95, fat: 32 },
-    { keywords: ['牛肉麵'], name: '紅燒牛肉麵 (1碗)', calories: 650, protein: 26, carbs: 75, fat: 22 },
-    { keywords: ['茶葉蛋', '蛋', '雞蛋'], name: '茶葉蛋 (1顆)', calories: 75, protein: 6.3, carbs: 0.6, fat: 5.0 },
-    { keywords: ['牛奶', '鮮奶'], name: '低脂鮮乳 (290ml)', calories: 120, protein: 9, carbs: 14, fat: 3.5 },
-    { keywords: ['蘋果'], name: '蘋果 (1個)', calories: 60, protein: 0.3, carbs: 15, fat: 0.2 },
-    { keywords: ['香蕉'], name: '香蕉 (1根)', calories: 95, protein: 1.1, carbs: 23, fat: 0.3 },
-    { keywords: ['沙拉'], name: '雞肉凱薩沙拉 (1份)', calories: 250, protein: 12, carbs: 15, fat: 16 },
-    { keywords: ['貢丸湯'], name: '貢丸湯 (1碗)', calories: 150, protein: 8, carbs: 5, fat: 11 },
-    { keywords: ['綠茶', '烏龍茶', '紅茶'], name: '無糖茶飲料 (500ml)', calories: 0, protein: 0, carbs: 0, fat: 0 },
-    { keywords: ['豆漿'], name: '無糖豆漿 (400ml)', calories: 130, protein: 13, carbs: 4.8, fat: 6.5 },
-    { keywords: ['地瓜'], name: '蒸地瓜 (100g)', calories: 115, protein: 1.2, carbs: 28, fat: 0.2 },
-    { keywords: ['火鍋'], name: '個人涮涮鍋 (1份)', calories: 800, protein: 35, carbs: 80, fat: 38 }
-  ];
-
-  async function simulateAiEstimation(promptText) {
-    // Artificial 1.5s delay to look nice
-    await new Promise(resolve => setTimeout(resolve, 1200));
-    
-    const results = [];
-    const lowerText = promptText.toLowerCase();
-    
-    // Search words in description
-    MOCK_FOOD_DB.forEach(food => {
-      let matched = false;
-      food.keywords.forEach(kw => {
-        if (lowerText.includes(kw)) matched = true;
-      });
-      
-      if (matched) {
-        results.push({
-          name: food.name,
-          calories: food.calories,
-          protein: food.protein,
-          carbs: food.carbs,
-          fat: food.fat
-        });
-      }
-    });
-    
-    // Fallback if nothing matches
-    if (results.length === 0) {
-      results.push({
-        name: `自訂估算食物 (基於：「${promptText.substr(0, 10)}...」)`,
-        calories: 350,
-        protein: 15,
-        carbs: 45,
-        fat: 10
-      });
-    }
-    
-    displayAiResults(results);
+  // 把 AI 的回覆（JSON 陣列）貼回輸入框後匯入；AI 有時會包在 ```json 或前後多說幾句話，這裡會自動挑出陣列
+  function parseAiJson(text) {
+    const t = String(text || '').replace(/```(?:json)?/gi, '');
+    const a = t.indexOf('['), b = t.lastIndexOf(']');
+    if (a < 0 || b <= a) return null;
+    try { const arr = JSON.parse(t.slice(a, b + 1)); return Array.isArray(arr) && arr.length ? arr : null; } catch (e) { return null; }
   }
+
+  el.btnAiEstimate.addEventListener('click', () => {
+    const parsed = parseAiJson(el.aiPromptInput.value);
+    if (!parsed) {
+      showToast('先按「複製 Prompt」貼給 AI，再把 AI 回覆的內容貼到輸入框，按這裡匯入。', 'info');
+      return;
+    }
+    displayAiResults(parsed);
+  });
 
   function displayAiResults(items) {
     currentAiEstimatedItems = items;
@@ -4284,7 +4186,7 @@ JSON Array Object 結構格式如下，且欄位名稱必須完全一致：
     el.aiResultPanel.classList.add('hidden');
   });
 
-  // --- AI Workout Estimator Engine (Gemini API Integration via GAS Proxy) ---
+  // --- AI 運動估算：複製 Prompt 給任何 AI，再把回覆貼回來匯入 ---
   if (el.btnCopyWorkoutPrompt) {
     el.btnCopyWorkoutPrompt.addEventListener('click', () => {
       const text = el.aiWorkoutPromptInput.value.trim();
@@ -4316,7 +4218,7 @@ JSON Array Object 結構格式如下，其中 intensity 欄位只能是 'low'、
 
       navigator.clipboard.writeText(systemInstruction)
         .then(() => {
-          showToast('運動分析 Prompt 已複製到剪貼簿！可直接貼給 Gemini 詢問。', 'success');
+          showToast('運動分析 Prompt 已複製到剪貼簿！可以貼給任何 AI（ChatGPT、Gemini、Claude…）。', 'success');
         })
         .catch(err => {
           console.error('Failed to copy text: ', err);
@@ -4335,130 +4237,14 @@ JSON Array Object 結構格式如下，其中 intensity 欄位只能是 'low'、
     });
   }
 
-  el.btnAiWorkoutEstimate.addEventListener('click', async () => {
-    const promptText = el.aiWorkoutPromptInput.value.trim();
-    if (!promptText) {
-      showToast('請先輸入您做了什麼運動！', 'info');
+  el.btnAiWorkoutEstimate.addEventListener('click', () => {
+    const parsed = parseAiJson(el.aiWorkoutPromptInput.value);
+    if (!parsed) {
+      showToast('先按「複製 Prompt」貼給 AI，再把 AI 回覆的內容貼到輸入框，按這裡匯入。', 'info');
       return;
     }
-    
-    // Check if user pasted a raw JSON response directly from Gemini
-    if (promptText.startsWith('[') && promptText.endsWith(']')) {
-      try {
-        const parsed = JSON.parse(promptText);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          showToast('成功偵測並解析手動貼入的 Gemini JSON 數據！', 'success');
-          displayAiWorkoutResults(parsed);
-          return;
-        }
-      } catch (e) {
-        // Fall back to API if parsing fails
-      }
-    }
-    
-    el.btnAiWorkoutEstimate.disabled = true;
-    el.btnAiWorkoutEstimate.querySelector('span').textContent = 'AI 分析中...';
-    
-    const sheetsUrl = state.profile.sheetsUrl;
-    
-    if (!sheetsUrl) {
-      showToast('使用 AI 估算前，請先於右上角設定中填寫您的 Google Apps Script 同步網址以做為代理通道！', 'info');
-      el.settingsModal.classList.add('active');
-      el.btnAiWorkoutEstimate.disabled = false;
-      el.btnAiWorkoutEstimate.querySelector('span').textContent = 'AI 估算運動消耗';
-      return;
-    }
-
-    try {
-      // Call Gemini parser via the Google Apps Script Web App proxy using POST
-      const resData = await postRequest(sheetsUrl, {
-        action: 'estimateWorkout',
-        text: promptText,
-        weight: parseFloat(state.profile.weight) || 70
-      });
-      
-      if (resData.result === 'success' && Array.isArray(resData.data)) {
-        displayAiWorkoutResults(resData.data);
-      } else {
-        throw new Error(resData.message || 'AI 估算回傳格式不正確');
-      }
-    } catch (err) {
-      console.error('Gemini estimate workout via GAS error:', err);
-      showToast('AI 估算連線失敗，改用本地智慧估算引擎模擬。', 'error');
-      await simulateAiWorkoutEstimation(promptText);
-    }
-    
-    el.btnAiWorkoutEstimate.disabled = false;
-    el.btnAiWorkoutEstimate.querySelector('span').textContent = 'AI 估算運動消耗';
+    displayAiWorkoutResults(parsed);
   });
-
-  const MOCK_WORKOUT_DB = [
-    { keywords: ['籃球'], name: '打籃球', met: 6.0, type: 'custom' },
-    { keywords: ['慢跑', '跑步'], name: '慢跑 / 跑步', met: 9.8, type: 'running' },
-    { keywords: ['跳繩'], name: '跳繩', met: 10.0, type: 'custom' },
-    { keywords: ['重訓', '重量訓練', '啞鈴'], name: '重量訓練 / 重訓', met: 5.0, type: 'weight' },
-    { keywords: ['游泳'], name: '游泳', met: 8.0, type: 'swimming' },
-    { keywords: ['散步', '走路', '步行'], name: '走路 / 散步', met: 3.5, type: 'walking' },
-    { keywords: ['自行車', '單車', '騎車'], name: '騎單車 / 自行車', met: 6.0, type: 'cycling' },
-    { keywords: ['羽毛球', '羽球'], name: '打羽毛球', met: 5.5, type: 'custom' },
-    { keywords: ['瑜珈', '瑜伽'], name: '瑜珈', met: 3.0, type: 'yoga' },
-    { keywords: ['爬山', '登山'], name: '爬山 / 登山', met: 6.5, type: 'custom' }
-  ];
-
-  async function simulateAiWorkoutEstimation(promptText) {
-    await new Promise(resolve => setTimeout(resolve, 1200));
-    
-    const results = [];
-    const lowerText = promptText.toLowerCase();
-    const weight = parseFloat(state.profile.weight) || 70;
-    
-    // Simple duration parser helper (looks for numbers followed by 分 or 小時)
-    let duration = 0;
-    const hourMatch = promptText.match(/(\d+(?:\.\d+)?)\s*(?:小時|hr|hour)/);
-    const minMatch = promptText.match(/(\d+)\s*(?:分鐘|分|min)/);
-    
-    if (hourMatch) {
-      duration += Math.round(parseFloat(hourMatch[1]) * 60);
-    }
-    if (minMatch) {
-      duration += parseInt(minMatch[1]);
-    }
-    if (duration === 0) {
-      duration = 30; // Default
-    }
-    
-    MOCK_WORKOUT_DB.forEach(w => {
-      let matched = false;
-      w.keywords.forEach(kw => {
-        if (lowerText.includes(kw)) matched = true;
-      });
-      
-      if (matched) {
-        // Calculate calories using formula
-        const calories = Math.round(w.met * weight * (duration / 60));
-        results.push({
-          name: w.name,
-          duration: duration,
-          intensity: 'medium',
-          calories: calories,
-          type: w.type
-        });
-      }
-    });
-    
-    if (results.length === 0) {
-      // Fallback
-      results.push({
-        name: `自訂估算運動 (基於：「${promptText.substr(0, 10)}...」)`,
-        duration: duration,
-        intensity: 'medium',
-        calories: Math.round(5.0 * weight * (duration / 60)),
-        type: 'custom'
-      });
-    }
-    
-    displayAiWorkoutResults(results);
-  }
 
   function displayAiWorkoutResults(items) {
     currentAiEstimatedWorkouts = items;
@@ -4651,13 +4437,12 @@ JSON Array Object 結構格式如下，其中 intensity 欄位只能是 'low'、
       const pullRes = await postRequest(sheetsUrl, { action: 'pullData' }, 15000, activeSyncController.signal);
       
       if (pullRes.result === 'success') {
-        // Overwrite Profile settings (except local-only values like sheetsUrl and geminiApiKey)
+        // Overwrite Profile settings (except local-only values like sheetsUrl)
         if (pullRes.profile && Object.keys(pullRes.profile).length > 0) {
           const originalSheetsUrl = state.profile.sheetsUrl;
-          const originalApiKey = state.profile.geminiApiKey;
           state.profile = { ...state.profile, ...pullRes.profile };
           state.profile.sheetsUrl = originalSheetsUrl; // Preserve local URL
-          state.profile.geminiApiKey = originalApiKey; // Preserve API Key
+          delete state.profile.geminiApiKey;   // 已不使用 Gemini
         }
         
         // Overwrite Daily logs entirely with cloud version
@@ -4743,8 +4528,8 @@ JSON Array Object 結構格式如下，其中 intensity 欄位只能是 'low'、
       
       const syncPayload = {
         logs: state.dailyLogs,
-        // 本機專用的設定（Gemini 金鑰、雲端網址）不上傳
-        profile: { ...state.profile, geminiApiKey: '', sheetsUrl: '' }
+        // 本機專用的設定（雲端網址）不上傳
+        profile: { ...state.profile, geminiApiKey: undefined, sheetsUrl: '' }
       };
       
       const pushRes = await postRequest(sheetsUrl, {
@@ -5217,7 +5002,7 @@ ${contextPayload}`;
         const { systemInstruction } = getCoachPrompt();
         navigator.clipboard.writeText(systemInstruction)
           .then(() => {
-            showToast('Prompt 已複製到剪貼簿！可直接貼給 Gemini 詢問。', 'success');
+            showToast('Prompt 已複製到剪貼簿！可以貼給任何 AI（ChatGPT、Gemini、Claude…）。', 'success');
           })
           .catch(err => {
             console.error('Failed to copy text: ', err);
@@ -5234,48 +5019,6 @@ ${contextPayload}`;
             }
             document.body.removeChild(textarea);
           });
-      });
-    }
-
-    // AI Coach Deep Review Click Event
-    if (el.btnTriggerAiCoach) {
-      el.btnTriggerAiCoach.addEventListener('click', async () => {
-        const sheetsUrl = state.profile.sheetsUrl;
-        if (!sheetsUrl) {
-          showToast('請先在設定中部署您的 Google Sheets URL！', 'error');
-          return;
-        }
-
-        el.btnTriggerAiCoach.disabled = true;
-        const originalText = el.btnTriggerAiCoach.textContent;
-        el.btnTriggerAiCoach.textContent = '評估中...';
-        el.aiCoachDeepBox.classList.add('coach-loading');
-        el.aiCoachDeepResult.innerHTML = '<div class="spinner-small" style="display:inline-block; width:10px; height:10px; border:2px solid var(--accent-purple-light); border-top:2px solid transparent; border-radius:50%; animation: spin 1s infinite linear; margin-right:6px;"></div>正在收集今日運動與營養平衡資料，請稍候...';
-
-        try {
-          const { contextPayload } = getCoachPrompt();
-
-          const response = await postRequest(sheetsUrl, {
-            action: 'generateCoachingFeedback',
-            context: contextPayload
-          });
-
-          if (response.result === 'success') {
-            el.aiCoachDeepResult.innerHTML = `🧠 <b>AI 教練：</b><br>${escHtml(response.text).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/\n/g, '<br>')}`;
-            window.lastAiCoachFeedbackDate = currentActiveDate;
-            showToast('AI 私教診斷已完成！', 'success');
-          } else {
-            throw new Error(response.message || 'AI 診斷回傳失敗');
-          }
-        } catch (err) {
-          console.error('AI Coach coaching error:', err);
-          el.aiCoachDeepResult.textContent = '❌ 診斷失敗，請確認 API 金鑰已設定於雲端，且網路連線正常。';
-          showToast('無法取得 AI 教練診斷報告。', 'error');
-        } finally {
-          el.btnTriggerAiCoach.disabled = false;
-          el.btnTriggerAiCoach.textContent = originalText;
-          el.aiCoachDeepBox.classList.remove('coach-loading');
-        }
       });
     }
 
