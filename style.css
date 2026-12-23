@@ -2351,3 +2351,41 @@ a:hover {
 }
 
 
+
+/* --- 現在的你／未來的你 --- */
+.now-cmp { font-size: 11px; font-weight: 600; color: var(--text-secondary); margin-top: 3px; }
+.now-cmp.good { color: var(--accent-green); }
+.now-cmp.bad { color: #ef4444; }
+.now-today { font-size: 11px; font-weight: 500; color: var(--text-muted); margin-top: 1px; }
+.fc-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 4px; border-radius: 12px; background: rgba(var(--ink-rgb), 0.05); }
+.fc-tabs button { border: 0; background: transparent; padding: 10px 4px; border-radius: 9px; font: 600 13px var(--font-body); color: var(--text-secondary); cursor: pointer; }
+.fc-tabs button.on { background: #fff; color: var(--text-primary); box-shadow: 0 1px 4px rgba(var(--ink-rgb), 0.14); }
+.fc-date { font-size: 13px; color: var(--text-secondary); margin: 14px 0 8px; }
+.fc-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.fc-cols.one { grid-template-columns: 1fr; }
+.fc-col { min-width: 0; padding: 14px 12px; border-radius: 14px; background: rgba(var(--ink-rgb), 0.04); }
+.fc-col.best { background: rgba(15, 179, 122, 0.11); }
+.fc-col h3 { font-size: 14px; margin: 0; color: var(--text-primary); }
+.fc-col p { font-size: 11px; line-height: 1.45; min-height: 32px; margin: 2px 0 6px; color: var(--text-secondary); }
+.fc-big { font: 700 32px/1.1 var(--font-display); color: var(--text-primary); }
+.fc-big small { font-size: 14px; }
+.fc-col.best .fc-big { color: #0a8a5d; }
+.fc-diff { font-size: 12px; font-weight: 600; line-height: 1.5; color: var(--text-primary); margin-top: 4px; }
+.fc-diff i { font-style: normal; font-weight: 400; font-size: 11px; color: var(--text-secondary); }
+.fc-col ul { list-style: none; margin: 10px 0 0; padding: 0; }
+.fc-col li { display: grid; grid-template-columns: 1fr auto; font-size: 12px; padding: 5px 0; color: var(--text-secondary); }
+.fc-col li b { color: var(--text-primary); }
+.fc-col li em { grid-column: 2; text-align: right; font-style: normal; font-size: 11px; }
+.fc-box { margin-top: 12px; padding: 14px; border-radius: 14px; background: rgba(var(--ink-rgb), 0.035); font-size: 13px; line-height: 1.6; color: var(--text-primary); }
+.fc-box h4 { font-size: 14px; margin: 0 0 8px; }
+.fc-box p { margin: 8px 0 0; }
+.fc-mark { display: flex; align-items: baseline; gap: 10px; padding: 5px 0; }
+.fc-mark b { white-space: nowrap; }
+.fc-mark span { flex: 1; min-width: 0; }
+.fc-mark em { font-style: normal; font-weight: 600; white-space: nowrap; color: #0a8a5d; }
+.fc-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.fc-table th { font-size: 11px; font-weight: 600; color: var(--text-secondary); }
+.fc-table th, .fc-table td { padding: 5px 0; text-align: right; }
+.fc-table td:first-child { text-align: left; color: var(--text-secondary); }
+.fc-table td:nth-child(2) { font-weight: 700; }
+.fc-box p.fc-note, .fc-note { font-size: 11px; line-height: 1.5; color: var(--text-secondary); margin: 8px 0 0; }

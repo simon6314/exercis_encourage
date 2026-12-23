@@ -17,7 +17,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=Outfit:wght@200;300;400;500;600;700;800&display=swap" rel="stylesheet">
   
   <!-- CSS Styling -->
-  <link rel="stylesheet" href="style.css?v=20261127_net">
+  <link rel="stylesheet" href="style.css?v=20261223a">
 </head>
 <body>
 
@@ -275,38 +275,36 @@
             <!-- Today's Cumulative Estimated Body State Card -->
             <div class="card glass-panel cumulative-body-card" style="border-color: rgba(139, 92, 246, 0.2);">
               <div class="card-header">
-                <h2>今日估算體態</h2>
-                <span class="card-subtitle">基於歷史累積熱量平衡與蛋白質/重訓數據</span>
+                <h2>現在的你</h2>
+                <span class="card-subtitle">近 7 天平均，和 4 週前比</span>
               </div>
               <div class="card-body">
-                <div class="projection-subtext">截至目前日期的推估結果：</div>
-                
                 <div class="proj-stats" style="margin-bottom: 16px;">
                   <div class="proj-stat">
-                    <span class="lbl">估計體重 (Weight)</span>
+                    <span class="lbl">體重</span>
                     <span id="est-weight-val" class="val" style="color: var(--text-primary); font-size: 16px; font-weight: 700;">-- kg</span>
                   </div>
                   <div class="proj-stat">
-                    <span class="lbl">估計肌肉量 (Muscle)</span>
+                    <span class="lbl">肌肉量</span>
                     <span id="est-muscle-val" class="val" style="color: var(--text-primary); font-size: 16px; font-weight: 700;">-- kg</span>
                   </div>
                   <div class="proj-stat">
-                    <span class="lbl">估計體脂率 (Body Fat)</span>
+                    <span class="lbl">體脂率</span>
                     <span id="est-fat-val" class="val" style="color: var(--text-primary); font-size: 16px; font-weight: 700;">-- %</span>
                   </div>
                 </div>
 
                 <div class="proj-stats" style="margin-bottom: 16px; border-top: 1px dashed var(--glass-border); padding-top: 12px;">
                   <div class="proj-stat">
-                    <span class="lbl">預估腰圍 (Waist)</span>
+                    <span class="lbl">腰圍</span>
                     <span id="est-waist-val" class="val" style="color: var(--accent-green); font-size: 14px; font-weight: 700;">-- cm</span>
                   </div>
                   <div class="proj-stat">
-                    <span class="lbl">預估胸圍 (Chest)</span>
+                    <span class="lbl">胸圍</span>
                     <span id="est-chest-val" class="val" style="color: var(--accent-purple); font-size: 14px; font-weight: 700;">-- cm</span>
                   </div>
                   <div class="proj-stat">
-                    <span class="lbl">預估手臂圍 (Biceps)</span>
+                    <span class="lbl">手臂圍</span>
                     <span id="est-biceps-val" class="val" style="color: var(--accent-orange); font-size: 14px; font-weight: 700;">-- cm</span>
                   </div>
                 </div>
@@ -395,11 +393,6 @@
                     </button>
                   </div>
 
-                  <!-- Comparative Coach Analysis Box -->
-                  <div id="daily-comparison-box" style="display: none; margin-top: 4px; padding: 12px; background: rgba(139, 92, 246, 0.05); border: 1px dashed rgba(139, 92, 246, 0.20); border-radius: 8px; font-size: 11px; line-height: 1.6; color: var(--text-primary); transition: var(--transition-normal);">
-                    <!-- Comparison comments dynamically injected here -->
-                  </div>
-
                   <!-- AI Coach Deep Analysis -->
                   <div id="ai-coach-deep-box" style="display: none; margin-top: 6px; padding: 12px; background: linear-gradient(135deg, rgba(139, 92, 246, 0.08), rgba(255, 107, 0, 0.05)); border: 1px solid rgba(139, 92, 246, 0.3); border-radius: 8px; font-size: 11px; transition: var(--transition-normal);">
                     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
@@ -417,12 +410,6 @@
                     </div>
                   </div>
 
-                  <button id="btn-apply-est-body" class="primary-btn green-btn border-glow-btn" style="width: 100%; justify-content: center; padding: 10px; font-size: 12px; border-radius: 8px; margin-top: 4px; display: none; background: linear-gradient(135deg, var(--accent-green), #059669); border: none; cursor: pointer; color: white; font-weight: 700; align-items: center; gap: 4px; box-shadow: 0 4px 12px var(--accent-green-glow); transition: var(--transition-fast);">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin-right: 4px;">
-                      <polyline points="20 6 9 17 4 12"></polyline>
-                    </svg>
-                    <span>將此估算套用至基本設定</span>
-                  </button>
                 </div>
               </div>
             </div>
@@ -430,90 +417,12 @@
             <!-- Projections Card -->
             <div class="card glass-panel projection-card">
               <div class="card-header">
-                <h2>未來體態科學預測</h2>
-                <span class="card-subtitle">基於近期能量平衡與運動強度</span>
+                <h2>未來的你</h2>
+                <span class="card-subtitle">用你自己做到過的速度推估</span>
               </div>
               <div class="card-body">
-                <div class="projection-subtext">如果持續目前的鍛鍊與飲食習慣：</div>
-                
-                <div class="projection-timeline">
-                  <!-- 7 Days Projection -->
-                  <div class="proj-box">
-                    <h3 class="proj-title font-gradient-purple">7 天後預測</h3>
-                    <div class="proj-stats">
-                      <div class="proj-stat">
-                        <span class="lbl">體重 (Weight)</span>
-                        <span id="proj-7-weight" class="val">-- kg</span>
-                      </div>
-                      <div class="proj-stat">
-                        <span class="lbl">肌肉量 (Muscle)</span>
-                        <span id="proj-7-muscle" class="val">-- kg</span>
-                      </div>
-                      <div class="proj-stat">
-                        <span class="lbl">體脂率 (Body Fat)</span>
-                        <span id="proj-7-fat" class="val">-- %</span>
-                      </div>
-                    </div>
-                    <div class="proj-stats" style="margin-top: 10px; border-top: 1px dashed var(--glass-border); padding-top: 8px;">
-                      <div class="proj-stat">
-                        <span class="lbl">預估腰圍</span>
-                        <span id="proj-7-waist" class="val" style="font-size: 12px; font-weight: 600;">-- cm</span>
-                      </div>
-                      <div class="proj-stat">
-                        <span class="lbl">預估胸圍</span>
-                        <span id="proj-7-chest" class="val" style="font-size: 12px; font-weight: 600;">-- cm</span>
-                      </div>
-                      <div class="proj-stat">
-                        <span class="lbl">預估手臂圍</span>
-                        <span id="proj-7-biceps" class="val" style="font-size: 12px; font-weight: 600;">-- cm</span>
-                      </div>
-                    </div>
-                  </div>
-
-                  <!-- 30 Days Projection -->
-                  <div class="proj-box">
-                    <h3 class="proj-title font-gradient-pink">30 天後預測</h3>
-                    <div class="proj-stats">
-                      <div class="proj-stat">
-                        <span class="lbl">體重 (Weight)</span>
-                        <span id="proj-30-weight" class="val">-- kg</span>
-                      </div>
-                      <div class="proj-stat">
-                        <span class="lbl">肌肉量 (Muscle)</span>
-                        <span id="proj-30-muscle" class="val">-- kg</span>
-                      </div>
-                      <div class="proj-stat">
-                        <span class="lbl">體脂率 (Body Fat)</span>
-                        <span id="proj-30-fat" class="val">-- %</span>
-                      </div>
-                    </div>
-                    <div class="proj-stats" style="margin-top: 10px; border-top: 1px dashed var(--glass-border); padding-top: 8px;">
-                      <div class="proj-stat">
-                        <span class="lbl">預估腰圍</span>
-                        <span id="proj-30-waist" class="val" style="font-size: 12px; font-weight: 600;">-- cm</span>
-                      </div>
-                      <div class="proj-stat">
-                        <span class="lbl">預估胸圍</span>
-                        <span id="proj-30-chest" class="val" style="font-size: 12px; font-weight: 600;">-- cm</span>
-                      </div>
-                      <div class="proj-stat">
-                        <span class="lbl">預估手臂圍</span>
-                        <span id="proj-30-biceps" class="val" style="font-size: 12px; font-weight: 600;">-- cm</span>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-                
+                <div id="forecast-body"></div>
                 <div id="proj-scenarios"></div>
-
-                <div class="projection-info-tip">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <circle cx="12" cy="12" r="10"></circle>
-                    <line x1="12" y1="16" x2="12" y2="12"></line>
-                    <line x1="12" y1="8" x2="12.01" y2="8"></line>
-                  </svg>
-                  <span>徒手訓練（伏地挺身、深蹲）推估為維持肌肉；有器材重訓、蛋白質也足夠時，才會推估增肌。</span>
-                </div>
               </div>
             </div>
 
@@ -1028,7 +937,7 @@
           <div class="card-header" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 20px;">
             <div>
               <h2>歷史趨勢分析</h2>
-              <span class="card-subtitle">結合個人習慣與實測數據的聯動圖表 📍（顯示前 2 個月歷史與後 1 個月預測）</span>
+              <span class="card-subtitle">實線是實測；灰色虛線是照最近這樣，綠色虛線是照你最好的那段</span>
             </div>
             <div class="chart-controls" style="display: flex; background: rgba(var(--ink-rgb), 0.03); border: 1px solid var(--glass-border); padding: 4px; border-radius: 10px; gap: 4px;">
               <button id="btn-chart-range-7" class="chart-filter-btn active" onclick="changeChartRange(7)">7天趨勢</button>
@@ -1431,6 +1340,6 @@
   <!-- Chart.js CDN -->
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.6.2/dist/chart.umd.min.js"></script>
   <!-- JavaScript Application Logic -->
-  <script src="app.js?v=20261221_ls"></script>
+  <script src="app.js?v=20261223a"></script>
 </body>
 </html>

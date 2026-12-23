@@ -109,9 +109,6 @@ document.addEventListener('DOMContentLoaded', () => {
   let historyCharts = { weight: null, muscle: null, fat: null, waist: null, chest: null, biceps: null };
   let activeChartRange = 7;
 
-  // --- Last Computed Estimated Body State ---
-  let lastEstimatedBodyState = null;
-
   // --- Cache DOM Elements ---
   const el = {
     // Navigation & Global
@@ -142,12 +139,6 @@ document.addEventListener('DOMContentLoaded', () => {
     macroFatBar: document.getElementById('macro-fat-bar'),
     
     // Projections
-    proj7Weight: document.getElementById('proj-7-weight'),
-    proj7Muscle: document.getElementById('proj-7-muscle'),
-    proj7Fat: document.getElementById('proj-7-fat'),
-    proj30Weight: document.getElementById('proj-30-weight'),
-    proj30Muscle: document.getElementById('proj-30-muscle'),
-    proj30Fat: document.getElementById('proj-30-fat'),
     
     // Motivation
     motivateQuoteText: document.getElementById('motivate-quote-text'),
@@ -259,7 +250,6 @@ document.addEventListener('DOMContentLoaded', () => {
     estMuscleVal: document.getElementById('est-muscle-val'),
     estFatVal: document.getElementById('est-fat-val'),
     estSummaryText: document.getElementById('est-summary-text'),
-    btnApplyEstBody: document.getElementById('btn-apply-est-body'),
     inputDailyWeight: document.getElementById('input-daily-weight'),
     inputDailyMuscle: document.getElementById('input-daily-muscle'),
     inputDailyFat: document.getElementById('input-daily-fat'),
@@ -267,7 +257,6 @@ document.addEventListener('DOMContentLoaded', () => {
     inputDailyChest: document.getElementById('input-daily-chest'),
     inputDailyBiceps: document.getElementById('input-daily-biceps'),
     btnSaveDailyWeight: document.getElementById('btn-save-daily-weight'),
-    dailyComparisonBox: document.getElementById('daily-comparison-box'),
     tdeeCalibratedBadge: document.getElementById('tdee-calibrated-badge'),
     adaptiveTdeeInfo: document.getElementById('adaptive-tdee-info'),
     adaptiveTdeeOffsetVal: document.getElementById('adaptive-tdee-offset-val'),
@@ -305,12 +294,6 @@ document.addEventListener('DOMContentLoaded', () => {
     estWaistVal: document.getElementById('est-waist-val'),
     estChestVal: document.getElementById('est-chest-val'),
     estBicepsVal: document.getElementById('est-biceps-val'),
-    proj7Waist: document.getElementById('proj-7-waist'),
-    proj7Chest: document.getElementById('proj-7-chest'),
-    proj7Biceps: document.getElementById('proj-7-biceps'),
-    proj30Waist: document.getElementById('proj-30-waist'),
-    proj30Chest: document.getElementById('proj-30-chest'),
-    proj30Biceps: document.getElementById('proj-30-biceps')
   };
 
   // Temporary container for AI estimated food items
@@ -475,16 +458,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const CAL_MIN_WEIGHT_POINTS = 14; // 且這些有飲食紀錄的日子至少 14 筆體重（水分波動大，筆數太少斜率不可靠）
   const CAL_SMOOTH_HALF_WINDOW = 3; // 體重以前後各 3 天（共 7 天）的平均做趨勢，降低單日波動
   const KCAL_PER_KG_FAT = 7700;    // 約 1 kg 體脂肪 ≈ 7700 kcal
-  const EMPIRICAL_BLEND = 0;       // 7/30 天推估混入近期體重斜率的比例（原本 0.6）
-  const FAT_SHARE_OF_CHANGE = 0.35; // 體重變化中屬於脂肪的比例（原本 0.85～1.0）；依過去體脂計紀錄回測，體脂率變動比熱量模型預期的小
-  const FORECAST_DAMP = 0.6;       // 推估體重變化只取熱量模型的 60%：回測顯示熱量模型會高估變化（代謝適應、紀錄誤差），打折後最接近實際
-  // 依 6/22～11/26 紀錄回測的平均誤差，顯示在推估數字旁，提醒這是估計範圍
-  const FORECAST_ERR = {
-    7:  { weight: 0.5, muscle: 0.45, fat: 0.6 },
-    30: { weight: 0.7, muscle: 0.4,  fat: 0.5 }
-  };
-  // 圍度：用過去紀錄的量測波動當作「分不出增減」的範圍
-  const SIZE_ERR = { waist: 0.6, chest: 0.6, biceps: 0.2 };
+  const FORECAST_DAMP = 0.6;       // 「想再快一點」試算：理論值打六折（代謝適應、紀錄誤差）
 
   function getBaseTdee() {
     return Math.round(calculateBmr() * BASE_ACTIVITY_FACTOR);
@@ -607,115 +581,8 @@ document.addEventListener('DOMContentLoaded', () => {
     return getBaseTdee() + calculateAdaptiveTdeeOffset();
   }
 
-  // --- Base Body Size Estimator Formula ---
-  function calculateBaseBodyMeasurements(gender, height, weight, fatPercent) {
-    const fm = weight * (fatPercent / 100);
-    const ffm = weight * (1 - fatPercent / 100);
-    
-    let waist = 0;
-    let chest = 0;
-    let biceps = 0;
-    
-    // Detect if user has the custom "lean limbs, fat trunk" profile (height ~ 179cm, male)
-    const isCustomProfile = gender === 'male' && (height >= 177 && height <= 181);
-    
-    if (gender === 'female') {
-      waist = height * 0.35 + fm * 1.0;
-      chest = height * 0.28 + ffm * 0.5 + fm * 0.35 + 8;
-      biceps = ffm * 0.3 + fm * 0.25 + 8;
-    } else {
-      // Default: male
-      let waistFatCoeff = 0.8;
-      let chestFatCoeff = 0.2;
-      let bicepsFatCoeff = 0.2;
-      
-      if (isCustomProfile) {
-        // Lean limbs, fat concentrated in waist (Android/trunk type)
-        waistFatCoeff = 0.85; // Calibrated for realistic 0.85 cm / kg fat mass ratio
-        chestFatCoeff = 0.1;   // Fat has less impact on chest size
-        bicepsFatCoeff = 0.05; // Limbs have very little fat, size is muscle-dominated
-      }
-      
-      waist = height * 0.38 + fm * waistFatCoeff;
-      chest = height * 0.3 + ffm * 0.6 + fm * chestFatCoeff + 12;
-      biceps = ffm * 0.35 + fm * bicepsFatCoeff + 10;
-    }
-    
-    return {
-      waist: waist,
-      chest: chest,
-      biceps: biceps
-    };
-  }
 
-  // --- Body Measurement Offsets Calibration ---
-  function calculateMeasurementOffsets() {
-    let sumWaistDiff = 0, countWaist = 0;
-    let sumChestDiff = 0, countChest = 0;
-    let sumBicepsDiff = 0, countBiceps = 0;
-    
-    const p = state.profile;
-    const gender = p.gender || 'male';
-    const height = parseFloat(p.height) || 175;
-    
-    // Get historical estimated weight and fatPercent trend to match with logged actual sizes
-    const history = getBodyStateHistoryUpTo(currentActiveDate, { noSizeOffset: true });
-    const weightHistory = history.weightHistory || {};
-    const fatPercentHistory = history.fatPercentHistory || {};
-    
-    Object.keys(state.dailyLogs).forEach(date => {
-      const log = state.dailyLogs[date];
-      if (!log) return;
-      
-      const hasWaist = log.waist !== undefined && log.waist !== null && log.waist > 0;
-      const hasChest = log.chest !== undefined && log.chest !== null && log.chest > 0;
-      const hasBiceps = log.biceps !== undefined && log.biceps !== null && log.biceps > 0;
-      
-      if (hasWaist || hasChest || hasBiceps) {
-        // Fetch estimated weight and fat percent for this day
-        const wEst = weightHistory[date] || parseFloat(p.weight) || 70;
-        const fEst = fatPercentHistory[date] || parseFloat(p.fatPercent) || 20;
-        
-        // Base estimation
-        const base = calculateBaseBodyMeasurements(gender, height, wEst, fEst);
-        
-        if (hasWaist) {
-          sumWaistDiff += parseFloat(log.waist) - base.waist;
-          countWaist++;
-        }
-        if (hasChest) {
-          sumChestDiff += parseFloat(log.chest) - base.chest;
-          countChest++;
-        }
-        if (hasBiceps) {
-          sumBicepsDiff += parseFloat(log.biceps) - base.biceps;
-          countBiceps++;
-        }
-      }
-    });
-    
-    return {
-      waist: countWaist > 0 ? (sumWaistDiff / countWaist) : 0,
-      chest: countChest > 0 ? (sumChestDiff / countChest) : 0,
-      biceps: countBiceps > 0 ? (sumBicepsDiff / countBiceps) : 0
-    };
-  }
 
-  // --- Calibrated Body Size Estimator ---
-  function calculateBodyMeasurements(gender, height, weight, fatPercent) {
-    const base = calculateBaseBodyMeasurements(gender, height, weight, fatPercent);
-    const offsets = calculateMeasurementOffsets();
-    
-    const minWaistFloor = (height || 175) * 0.43; // Physical skeletal/visceral floor limit (~77cm for 179cm)
-    const calcWaist = base.waist + offsets.waist;
-    const finalWaist = Math.max(minWaistFloor, calcWaist);
-
-    return {
-      waist: finalWaist.toFixed(1),
-      chest: (base.chest + offsets.chest).toFixed(1),
-      biceps: (base.biceps + offsets.biceps).toFixed(1)
-    };
-  }
 
   // --- Plateau Detector ---
   function detectWeightPlateau() {
@@ -776,10 +643,6 @@ document.addEventListener('DOMContentLoaded', () => {
     const p = state.profile;
     const targetProtein = parseFloat(p.targetProtein) || 120;
 
-    const history = getBodyStateHistoryUpTo(currentActiveDate);
-    const muscleHist = history.muscleHistory;
-    const fatPctHist = history.fatPercentHistory;
-
     let proteinHighDays = 0;
     let proteinHighMuscleChangeSum = 0;
     let proteinLowDays = 0;
@@ -796,12 +659,12 @@ document.addEventListener('DOMContentLoaded', () => {
       const entry = state.dailyLogs[prevDate];
       if (!entry) continue;
 
-      const prevMuscle = muscleHist[prevDate];
-      const currMuscle = muscleHist[currDate];
-      const prevFatPct = fatPctHist[prevDate];
-      const currFatPct = fatPctHist[currDate];
+      const prevMuscle = bodyVal(prevDate, 'muscle');
+      const currMuscle = bodyVal(currDate, 'muscle');
+      const prevFatPct = bodyVal(prevDate, 'fatPercent');
+      const currFatPct = bodyVal(currDate, 'fatPercent');
 
-      if (prevMuscle === undefined || currMuscle === undefined || prevFatPct === undefined || currFatPct === undefined) {
+      if (prevMuscle === null || currMuscle === null || prevFatPct === null || currFatPct === null) { // 只用兩天都有實測的
         continue;
       }
 
@@ -964,53 +827,198 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   // --- Body Projections Engine ---
+  // ===== 推估：只用自己的實測紀錄，不用熱量公式 =====
+  // 起點 = 近 7 天平均（單日數字會跳）；
+  // 「照最近這樣」= 維持近 7 天平均（回測過，比用熱量或近期斜率去推都準）；
+  // 「照你最好的那段」= 過去體重下降最快、至少連續 8 週的實際速度。
+  const BODY_KEYS = ['weight', 'muscle', 'fatPercent', 'waist', 'chest', 'biceps'];
+  const BODY_META = {
+    weight: { name: '體重', unit: ' kg', noise: 0.7 }, muscle: { name: '肌肉量', unit: ' kg', noise: 0.7 }, fatPercent: { name: '體脂率', unit: '%', noise: 0.8 },
+    waist: { name: '腰圍', unit: ' cm', noise: 0.6 }, chest: { name: '胸圍', unit: ' cm', noise: 0.6 }, biceps: { name: '手臂圍', unit: ' cm', noise: 0.2 }
+  };
+  // 回測 6/22～12/23 紀錄的平均誤差（kg）
+  const WEIGHT_ERR = { 30: 0.7, 60: 1.2, 90: 1.2 };
+  const BEST_MIN_WEEKS = 8;
+  let forecastDays = 30;
+
+  const dayStr = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const shiftDay = (ds, n) => { const d = new Date(ds + 'T00:00:00'); d.setDate(d.getDate() + n); return dayStr(d); };
+  const mdText = ds => `${parseInt(ds.slice(5, 7))}/${parseInt(ds.slice(8, 10))}`;
+  const meanOf = a => a.reduce((x, y) => x + y, 0) / a.length;
+  const bodyVal = (ds, key) => { const v = parseFloat((state.dailyLogs[ds] || {})[key]); return v > 0 ? v : null; };
+
+  // 某天往前 n 天的平均，至少要 3 筆
+  function recentAvg(key, endStr, n = 7) {
+    const v = [];
+    for (let i = 0; i < n; i++) { const x = bodyVal(shiftDay(endStr, -i), key); if (x !== null) v.push(x); }
+    return v.length >= 3 ? meanOf(v) : null;
+  }
+
+  // 目前狀態：近 7 天平均 → 近 14 天 → 最近一筆 → 基本設定
+  function currentBodyState() {
+    const past = Object.keys(state.dailyLogs).filter(d => d <= currentActiveDate).sort().reverse();
+    const fallback = { weight: 70, muscle: 30, fatPercent: 20 };
+    const out = {};
+    BODY_KEYS.forEach(k => {
+      let v = recentAvg(k, currentActiveDate, 7);
+      if (v === null) v = recentAvg(k, currentActiveDate, 14);
+      if (v === null) { const d = past.find(x => bodyVal(x, k) !== null); v = d ? bodyVal(d, k) : null; }
+      if (v === null && fallback[k]) v = parseFloat(state.profile[k]) || fallback[k];
+      out[k] = v;
+    });
+    return out;
+  }
+
+  function lineFit(pts) {
+    const mx = meanOf(pts.map(p => p[0])), my = meanOf(pts.map(p => p[1]));
+    const den = pts.reduce((t, p) => t + (p[0] - mx) ** 2, 0);
+    return den ? pts.reduce((t, p) => t + (p[0] - mx) * (p[1] - my), 0) / den : 0;
+  }
+
+  // 每週平均（週一開始，至少 2 筆才算）
+  function weeklyMeans() {
+    const weeks = {};
+    Object.keys(state.dailyLogs).filter(d => d <= currentActiveDate).forEach(ds => {
+      const mon = shiftDay(ds, -((new Date(ds + 'T00:00:00').getDay() + 6) % 7));
+      BODY_KEYS.forEach(k => { const v = bodyVal(ds, k); if (v !== null) ((weeks[mon] = weeks[mon] || {})[k] = weeks[mon][k] || []).push(v); });
+    });
+    return Object.keys(weeks).sort().map(w => {
+      const o = { week: w };
+      BODY_KEYS.forEach(k => { const v = weeks[w][k]; if (v && v.length >= 2) o[k] = meanOf(v); });
+      return o;
+    });
+  }
+
+  // 一段期間的生活習慣（平日熱量、蛋白質、每週運動分鐘、每週記錄天數）
+  function habitsBetween(from, to) {
+    const kcal = [], prot = []; let mins = 0, logged = 0, days = 0;
+    for (let ds = from; ds <= to; ds = shiftDay(ds, 1)) {
+      days++;
+      const e = state.dailyLogs[ds]; if (!e) continue;
+      mins += (e.workouts || []).reduce((t, w) => t + (parseFloat(w.duration) || 0), 0);
+      if (!e.diet || !e.diet.length) continue;
+      logged++;
+      const dow = new Date(ds + 'T00:00:00').getDay();
+      if (dow >= 1 && dow <= 5) {
+        kcal.push(e.diet.reduce((t, f) => t + (parseFloat(f.calories) || 0), 0));
+        prot.push(e.diet.reduce((t, f) => t + (parseFloat(f.protein) || 0), 0));
+      }
+    }
+    return { kcal: kcal.length ? meanOf(kcal) : null, prot: prot.length ? meanOf(prot) : null, mins: mins / (days / 7), logged: logged / (days / 7) };
+  }
+
+  function buildForecast() {
+    const now = currentBodyState();
+    const weeks = weeklyMeans().filter(w => w.weight);
+    const wkNo = w => Math.round((new Date(w.week + 'T00:00:00') - new Date(weeks[0].week + 'T00:00:00')) / 604800000);
+    let best = null;
+    for (let i = 0; i < weeks.length; i++) for (let j = i + 1; j < weeks.length; j++) {
+      const span = wkNo(weeks[j]) - wkNo(weeks[i]); // 相隔 8 週以上，且中間沒有缺太多
+      if (span < BEST_MIN_WEEKS || j - i + 1 < span * 0.75) continue;
+      const rate = lineFit(weeks.slice(i, j + 1).map(w => [wkNo(w), w.weight]));
+      if (rate < -0.05 && (!best || rate < best.rate)) best = { rate, from: weeks[i].week, to: shiftDay(weeks[j].week, 6) };
+    }
+    if (best && best.to > currentActiveDate) best.to = currentActiveDate;
+    // 體重每變 1 kg，其他數字實際跟著變多少（自己的紀錄）；胸圍、手臂圍看不出跟著體重走，視為維持
+    const per = (k, max) => { const p = weeks.filter(w => w[k]).map(w => [w.weight, w[k]]); return p.length >= 8 ? Math.max(0, Math.min(max, lineFit(p))) : 0; };
+    const ratio = { weight: 1, waist: per('waist', 1.2), fatPercent: per('fatPercent', 1), muscle: per('muscle', 0.6), chest: 0, biceps: 0 };
+    const at = (key, days, path) => now[key] === null ? null : now[key] + (path === 'best' && best ? best.rate * days / 7 * ratio[key] : 0);
+    const low = weeks.reduce((m, w) => !m || w.weight < m.weight ? w : m, null);
+    return { now, best, ratio, at, low, weeks };
+  }
+
+  // ---- 未來的你 ----
+  function renderForecast() {
+    const box = document.getElementById('forecast-body');
+    if (!box) return;
+    const F = buildForecast(), n = forecastDays, b = F.best;
+    const dateTxt = mdText(shiftDay(currentActiveDate, n));
+    const col = (path, title, sub) => {
+      const w = F.at('weight', n, path), dw = w - F.now.weight;
+      const rows = ['waist', 'fatPercent', 'muscle'].map(k => {
+        const v = F.at(k, n, path); if (v === null) return '';
+        const dv = v - F.now[k];
+        return `<li><span>${BODY_META[k].name}</span><b>${v.toFixed(1)}${BODY_META[k].unit}</b><em>${Math.abs(dv) < 0.05 ? '持平' : (dv > 0 ? '+' : '−') + Math.abs(dv).toFixed(1)}</em></li>`;
+      }).join('');
+      return `<div class="fc-col ${path}"><h3>${title}</h3><p>${sub}</p>
+        <div class="fc-big">${w.toFixed(1)}<small> kg</small></div>
+        <div class="fc-diff">${Math.abs(dw) < 0.05 ? '跟現在差不多' : `比現在 ${dw < 0 ? '少' : '多'} ${Math.abs(dw).toFixed(1)} kg`}<br><i>誤差約 ±${WEIGHT_ERR[n]} kg</i></div><ul>${rows}</ul></div>`;
+    };
+    let html = `<div class="fc-tabs">${[30, 60, 90].map(d => `<button type="button" class="${d === n ? 'on' : ''}" data-days="${d}">${d} 天後</button>`).join('')}</div>
+      <div class="fc-date">到 ${dateTxt}，你大概會是：</div>
+      <div class="fc-cols${b ? '' : ' one'}">${col('now', '照最近這樣', '維持這一週的狀態')}${b ? col('best', '照你最好的那段', `${mdText(b.from)}～${mdText(b.to)} 每週少 ${Math.abs(b.rate).toFixed(2)} kg`) : ''}</div>`;
+    if (!b) html += `<p class="fc-note">體重紀錄滿 ${BEST_MIN_WEEKS} 週、而且有下降的一段時，這裡會多一欄「照你最好的那段」。</p>`;
+    if (b) {
+      // 里程碑：照最好的那段速度，什麼時候會到
+      const cur = F.now.weight, marks = [];
+      for (let kg = Math.ceil(cur) - 1; kg > cur - 3 && marks.length < 2; kg--) if (cur - kg >= 0.2) marks.push({ kg, txt: `${kg} kg` });
+      if (F.low && cur - F.low.weight >= 0.3) marks.push({ kg: F.low.weight, txt: `你的最低紀錄 ${F.low.weight.toFixed(1)} kg（${mdText(F.low.week)} 那週平均）` });
+      marks.sort((x, y) => y.kg - x.kg);
+      html += `<div class="fc-box"><h4>🚩 照最好的那段走，會遇到</h4>${marks.map(m => {
+        const wks = (cur - m.kg) / -b.rate;
+        return `<div class="fc-mark"><b>${mdText(shiftDay(currentActiveDate, Math.round(wks * 7)))} 前後</b><span>${m.txt}</span><em>約 ${Math.max(1, Math.round(wks))} 週</em></div>`;
+      }).join('')}</div>`;
+      // 那段時間和最近 4 週差在哪
+      const A = habitsBetween(b.from, b.to), B = habitsBetween(shiftDay(currentActiveDate, -27), currentActiveDate);
+      const line = (name, x, y, u) => x === null || y === null ? '' : `<tr><td>${name}</td><td>${Math.round(x)}${u}</td><td>${Math.round(y)}${u}</td></tr>`;
+      html += `<div class="fc-box"><h4>🔍 那段時間跟最近 4 週差在哪</h4><table class="fc-table"><tr><th></th><th>最好的那段</th><th>最近 4 週</th></tr>
+        ${line('每週運動', A.mins, B.mins, ' 分')}${line('平日熱量', A.kcal, B.kcal, ' kcal')}${line('平日蛋白質', A.prot, B.prot, ' g')}${line('每週記錄飲食', A.logged, B.logged, ' 天')}</table>
+        ${B.mins + 15 < A.mins ? `<p>每週多動 <b>${Math.round((A.mins - B.mins) / 5) * 5} 分鐘</b>，運動量就跟那段時間一樣。</p>` : ''}
+        <p class="fc-note">這是當時的實際紀錄，不代表體重下降就是這幾項造成的。</p></div>`;
+    }
+    html += `<p class="fc-note">起點是近 7 天平均 ${F.now.weight.toFixed(1)} kg。推估只用你自己的量測紀錄，不用熱量公式。</p>`;
+    box.innerHTML = html;
+    box.querySelectorAll('.fc-tabs button').forEach(btn => btn.addEventListener('click', () => { forecastDays = +btn.dataset.days; renderForecast(); }));
+  }
+
+  // ---- 現在的你：近 7 天平均，和 4 週前比 ----
+  function updateCumulativeBodyStateUI() {
+    const log = getActiveLog();
+    const now = currentBodyState();
+    const before = shiftDay(currentActiveDate, -28);
+    const ids = { weight: el.estWeightVal, muscle: el.estMuscleVal, fatPercent: el.estFatVal, waist: el.estWaistVal, chest: el.estChestVal, biceps: el.estBicepsVal };
+    BODY_KEYS.forEach(k => {
+      const box = ids[k], m = BODY_META[k]; if (!box) return;
+      if (now[k] === null) { box.textContent = '--'; return; }
+      const old = recentAvg(k, before, 7), today = bodyVal(currentActiveDate, k);
+      let cmp = '';
+      if (old !== null) {
+        const dv = now[k] - old, real = Math.abs(dv) >= m.noise;
+        const good = (k === 'weight' || k === 'fatPercent' || k === 'waist') ? dv < 0 : dv > 0;
+        cmp = `<div class="now-cmp ${real ? (good ? 'good' : 'bad') : ''}">${real ? `4 週${dv > 0 ? '增加' : '減少'} ${Math.abs(dv).toFixed(1)}` : '跟 4 週前差不多'}</div>`;
+      }
+      box.innerHTML = `${now[k].toFixed(1)}${m.unit}${cmp}<div class="now-today">${today !== null ? `今天 ${today.toFixed(1)}` : '今天還沒量'}</div>`;
+    });
+
+    const fill = (input, k, dec) => { if (input) { const v = bodyVal(currentActiveDate, k); input.value = v !== null ? v.toFixed(dec) : ''; } };
+    fill(el.inputDailyWeight, 'weight', 2); fill(el.inputDailyMuscle, 'muscle', 2); fill(el.inputDailyFat, 'fatPercent', 1);
+    fill(el.inputDailyWaist, 'waist', 1); fill(el.inputDailyChest, 'chest', 1); fill(el.inputDailyBiceps, 'biceps', 1);
+
+    const measured = Object.keys(state.dailyLogs).filter(d => d <= currentActiveDate && bodyVal(d, 'weight') !== null).length;
+    if (el.estSummaryText) el.estSummaryText.textContent = measured
+      ? `大字是近 7 天平均，單日高低多半是水分，看平均比較準。目前累積 ${measured} 天量測。`
+      : '還沒有量測紀錄，目前顯示的是基本設定的數值。';
+
+    const hasActual = ['weight', 'muscle', 'fatPercent'].some(k => bodyVal(currentActiveDate, k) !== null);
+    if (el.aiCoachDeepBox) el.aiCoachDeepBox.style.display = hasActual ? 'block' : 'none';
+    if (hasActual && window.lastAiCoachFeedbackDate !== currentActiveDate && el.aiCoachDeepResult) {
+      el.aiCoachDeepResult.textContent = '按上方「複製 Prompt」，貼給任何 AI（ChatGPT、Gemini、Claude…），就能得到今天的訓練與營養點評。';
+    }
+
+    if (el.bodyShapeSprite) {
+      const p = state.profile;
+      drawBodyShapeAvatar(p.gender, now.weight, p.height, now.muscle, now.fatPercent);
+      const heightM = p.height / 100;
+      const stdMuscleBase = heightM * heightM * 22 * 0.4;
+      renderBodyShapeMatrix(p.gender, p.height, now.muscle / (stdMuscleBase || 28), now.fatPercent);
+    }
+  }
+
   function updateProjections() {
     const p = state.profile;
     const log = getActiveLog();
     
-    // Helper to find smoothed recent logged values for stable baseline (prevents single-day outlier distortions)
-    function getSmoothedRecentLoggedValue(key, fallbackVal) {
-      const dActiveTemp = new Date(currentActiveDate + 'T00:00:00');
-      let sum = 0;
-      let count = 0;
-      for (let i = 0; i < 14; i++) {
-        const d = new Date(dActiveTemp);
-        d.setDate(dActiveTemp.getDate() - i);
-        const pad = (n) => String(n).padStart(2, '0');
-        const dateStr = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-        
-        const entry = state.dailyLogs[dateStr];
-        if (entry && entry[key] !== undefined && entry[key] !== null && parseFloat(entry[key]) > 0) {
-          sum += parseFloat(entry[key]);
-          count++;
-          if (count >= 1) break; // 基準值改為最近一次紀錄（例如今天填的體重），不再平均前幾筆
-        }
-      }
-      return count > 0 ? (sum / count) : fallbackVal;
-    }
-    
-    function getLatestLoggedValue(key, fallbackVal) {
-      const dActiveTemp = new Date(currentActiveDate + 'T00:00:00');
-      for (let i = 0; i < 60; i++) {
-        const d = new Date(dActiveTemp);
-        d.setDate(dActiveTemp.getDate() - i);
-        const pad = (n) => String(n).padStart(2, '0');
-        const dateStr = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-        
-        const entry = state.dailyLogs[dateStr];
-        if (entry && entry[key] !== undefined && entry[key] !== null && parseFloat(entry[key]) > 0) {
-          return parseFloat(entry[key]);
-        }
-      }
-      return fallbackVal;
-    }
-    
-    const currentWeight = getSmoothedRecentLoggedValue('weight', parseFloat(p.weight) || 70);
-    const currentMuscle = getSmoothedRecentLoggedValue('muscle', parseFloat(p.muscle) || 30);
-    const currentFatPct = getSmoothedRecentLoggedValue('fatPercent', parseFloat(p.fatPercent) || 20);
-    const loggedWaist = getLatestLoggedValue('waist', null);
-    const loggedChest = getLatestLoggedValue('chest', null);
-    const loggedBiceps = getLatestLoggedValue('biceps', null);
+    const currentWeight = currentBodyState().weight;
     
     const dActive = new Date(currentActiveDate + 'T00:00:00');
     const tdee = calculateTdee();
@@ -1035,9 +1043,6 @@ document.addEventListener('DOMContentLoaded', () => {
     let loggedDietDays = 0;
     const windowSize = 14;
     
-    // Track actual weight trend over past logs for empirical feedback calibration
-    const actualWeightLogs = [];
-    
     for (let i = 0; i < windowSize; i++) {
       const d = new Date(dActive);
       d.setDate(dActive.getDate() - i);
@@ -1051,10 +1056,6 @@ document.addEventListener('DOMContentLoaded', () => {
           sum14In += entry.diet.reduce((sum, item) => sum + (parseFloat(item.calories) || 0), 0);
           sum14Protein += entry.diet.reduce((sum, item) => sum + (parseFloat(item.protein) || 0), 0);
           loggedDietDays++;
-        }
-        
-        if (entry.weight !== undefined && entry.weight !== null && parseFloat(entry.weight) > 0) {
-          actualWeightLogs.push({ dateStr, weight: parseFloat(entry.weight) });
         }
         
         const dayWorkout = entry.workouts ? entry.workouts.reduce((sum, item) => sum + (parseFloat(item.calories) || 0), 0) : 0;
@@ -1083,130 +1084,10 @@ document.addEventListener('DOMContentLoaded', () => {
     const hasWeightTraining = sum7WeightTrainingMins > 0;
     
     // Calculated daily calorie balance over 14-day window
-    let avgDailyBalance = avgDailyIn - (tdee + avgDailyWorkoutOut);
+    const avgDailyBalance = avgDailyIn - (tdee + avgDailyWorkoutOut);
     
-    // Blend with empirical weight trend using smoothed moving averages over up to 30 days to avoid single-day water weight distortions
-    const allDatesSorted = Object.keys(state.dailyLogs).sort();
-    const pastDates30 = allDatesSorted.filter(d => d <= currentActiveDate).slice(-30);
-    const actualWeightLogs30 = [];
-    pastDates30.forEach(d => {
-      const entry = state.dailyLogs[d];
-      if (entry && entry.weight !== undefined && entry.weight !== null && parseFloat(entry.weight) > 0) {
-        actualWeightLogs30.push({ dateStr: d, weight: parseFloat(entry.weight) });
-      }
-    });
-
-    if (actualWeightLogs30.length >= 4) {
-      actualWeightLogs30.sort((a, b) => a.dateStr.localeCompare(b.dateStr));
-      const first3 = actualWeightLogs30.slice(0, 3);
-      const last3 = actualWeightLogs30.slice(-3);
-      const avgFirstW = first3.reduce((sum, item) => sum + item.weight, 0) / first3.length;
-      const avgLastW = last3.reduce((sum, item) => sum + item.weight, 0) / last3.length;
-      
-      const firstDateObj = new Date(first3[0].dateStr + 'T00:00:00');
-      const lastDateObj = new Date(last3[last3.length - 1].dateStr + 'T00:00:00');
-      const daysDiff = Math.max(1, Math.round((lastDateObj - firstDateObj) / (1000 * 60 * 60 * 24)));
-      
-      if (daysDiff >= 7) {
-        const empiricalSlopeWeightPerDay = (avgLastW - avgFirstW) / daysDiff;
-        const empiricalBalance = empiricalSlopeWeightPerDay * 7700;
-        // 混入體重斜率的比例（EMPIRICAL_BLEND）；回測後設為 0：熱量模型已用 56 天體重趨勢校正過，再混入短期斜率反而高估變化
-        avgDailyBalance = (avgDailyBalance * (1 - EMPIRICAL_BLEND)) + (empiricalBalance * EMPIRICAL_BLEND);
-      }
-    }
-    
-    // 7 Days Calculations
-    const change7Weight = (avgDailyBalance * 7) / 7700 * FORECAST_DAMP; // 7,700 kcal = 1kg，再依回測打折
-    let gain7Muscle = 0;
-    
-    if (avgDailyBalance < 0 && !hasEnoughProtein) {
-      // "光靠節食會掉肌肉" - Dieting alone with low protein drops muscle (est. 35% of weight loss is muscle)
-      gain7Muscle = change7Weight * 0.35;
-    } else if (hasEnoughProtein) {
-      if (hasWeightTraining) {
-        // High protein + Weight training: proportional muscle growth based on training volume
-        const avgMuscleGrowthCoeff = ((trainingDays * 1.0 + restDays * 0.25) / 7) * weightTrainingFactor;
-        gain7Muscle = (0.6 * avgMuscleGrowthCoeff) * (7 / 30); // 與趨勢圖同一日速率
-      } else {
-        // High protein but NO weight training: maintains existing muscle mass, no new muscle growth
-        gain7Muscle = 0;
-      }
-    } else {
-      // Surplus or neutral with low protein, or other scenarios: 0 muscle growth
-      gain7Muscle = 0;
-    }
-    
-    const minFatPctFloor = (p.gender === 'female' ? 10.0 : 3.0); // Biological essential fat floor limit
-    const change7Fat = (change7Weight - gain7Muscle) * FAT_SHARE_OF_CHANGE; // 與 30 天、趨勢圖一致
-    
-    const future7Weight = Math.max(30, currentWeight + change7Weight);
-    const future7Muscle = Math.max(10, currentMuscle + gain7Muscle);
-    
-    const currentFatMass = currentWeight * (currentFatPct / 100);
-    const future7FatMass = Math.max(1, currentFatMass + change7Fat);
-    const future7FatPct = Math.max(minFatPctFloor, Math.min(99, (future7FatMass / future7Weight) * 100));
-    
-    // 30 Days Calculations
-    const change30Weight = (avgDailyBalance * 30) / 7700 * FORECAST_DAMP;
-    let gain30Muscle = 0;
-    
-    if (avgDailyBalance < 0 && !hasEnoughProtein) {
-      // Low protein deficit drops muscle
-      gain30Muscle = change30Weight * 0.35;
-    } else if (hasEnoughProtein) {
-      if (hasWeightTraining) {
-        const avgMuscleGrowthCoeff = ((trainingDays * 1.0 + restDays * 0.25) / 7) * weightTrainingFactor;
-        gain30Muscle = 0.6 * avgMuscleGrowthCoeff;
-      } else {
-        gain30Muscle = 0;
-      }
-    } else {
-      gain30Muscle = 0;
-    }
-    
-    const change30Fat = (change30Weight - gain30Muscle) * FAT_SHARE_OF_CHANGE; // 與 7 天、趨勢圖一致
-    
-    const future30Weight = Math.max(30, currentWeight + change30Weight);
-    const future30Muscle = Math.max(10, currentMuscle + gain30Muscle);
-    const future30FatMass = Math.max(1, currentFatMass + change30Fat);
-    const future30FatPct = Math.max(minFatPctFloor, Math.min(99, (future30FatMass / future30Weight) * 100));
-    
-    // Update Dashboard UI with deltas
-    renderScenarios(avgDailyIn, avgDailyBalance, currentWeight, loggedDietDays);
-    formatProjText(el.proj7Weight, change7Weight, 'weight', future7Weight, 'kg', currentWeight, FORECAST_ERR[7].weight);
-    formatProjText(el.proj7Muscle, gain7Muscle, 'muscle', future7Muscle, 'kg', currentMuscle, FORECAST_ERR[7].muscle);
-    formatProjText(el.proj7Fat, future7FatPct - currentFatPct, 'fat', future7FatPct, '%', currentFatPct, FORECAST_ERR[7].fat);
-    
-    formatProjText(el.proj30Weight, change30Weight, 'weight', future30Weight, 'kg', currentWeight, FORECAST_ERR[30].weight);
-    formatProjText(el.proj30Muscle, gain30Muscle, 'muscle', future30Muscle, 'kg', currentMuscle, FORECAST_ERR[30].muscle);
-    formatProjText(el.proj30Fat, future30FatPct - currentFatPct, 'fat', future30FatPct, '%', currentFatPct, FORECAST_ERR[30].fat);
-    
-    // Calculate and render projected size measurements (waist, chest, biceps)
-    const curSizes = calculateBodyMeasurements(p.gender, p.height, currentWeight, currentFatPct);
-    const sizes7 = calculateBodyMeasurements(p.gender, p.height, future7Weight, future7FatPct);
-    const sizes30 = calculateBodyMeasurements(p.gender, p.height, future30Weight, future30FatPct);
-    
-    const curWaist = loggedWaist !== null ? loggedWaist : parseFloat(curSizes.waist);
-    const curChest = loggedChest !== null ? loggedChest : parseFloat(curSizes.chest);
-    const curBiceps = loggedBiceps !== null ? loggedBiceps : parseFloat(curSizes.biceps);
-    
-    // 以「今天的實際值」為起點，套用模型算出的變化量來推估未來 7 / 30 天（沒有實際值時就是模型值）
-    const anchored = (cur, simFuture, simNow) => cur + (parseFloat(simFuture) - parseFloat(simNow));
-    const f7Waist = anchored(curWaist, sizes7.waist, curSizes.waist);
-    const f7Chest = anchored(curChest, sizes7.chest, curSizes.chest);
-    const f7Biceps = anchored(curBiceps, sizes7.biceps, curSizes.biceps);
-    
-    const f30Waist = anchored(curWaist, sizes30.waist, curSizes.waist);
-    const f30Chest = anchored(curChest, sizes30.chest, curSizes.chest);
-    const f30Biceps = anchored(curBiceps, sizes30.biceps, curSizes.biceps);
-    
-    formatProjText(el.proj7Waist, f7Waist - curWaist, 'waist', f7Waist, 'cm', curWaist, SIZE_ERR.waist);
-    formatProjText(el.proj7Chest, f7Chest - curChest, 'chest', f7Chest, 'cm', curChest, SIZE_ERR.chest);
-    formatProjText(el.proj7Biceps, f7Biceps - curBiceps, 'biceps', f7Biceps, 'cm', curBiceps, SIZE_ERR.biceps);
-    
-    formatProjText(el.proj30Waist, f30Waist - curWaist, 'waist', f30Waist, 'cm', curWaist, SIZE_ERR.waist);
-    formatProjText(el.proj30Chest, f30Chest - curChest, 'chest', f30Chest, 'cm', curChest, SIZE_ERR.chest);
-    formatProjText(el.proj30Biceps, f30Biceps - curBiceps, 'biceps', f30Biceps, 'cm', curBiceps, SIZE_ERR.biceps);
+    renderForecast();
+    renderScenarios(avgDailyIn, currentWeight, loggedDietDays);
     
     // Update Body Tab Detailed statistics
     el.currentDailyDeficit.textContent = `${Math.round(netDeficit)} kcal`;
@@ -1223,48 +1104,6 @@ document.addEventListener('DOMContentLoaded', () => {
     updateDynamicProjectionStatusUI(-avgDailyBalance, hasEnoughProtein, hasWeightTraining, sum7WeightTrainingMins, avgDailyProtein, targetProtein);
   }
 
-  function formatProjText(element, changeValue, metricType, futureValue, unit, currentValue, errRange) {
-    let color = 'var(--text-primary)';
-    let arrow = '';
-    // 變化量小於過去平均誤差：其實分不出增減，顯示為「大致持平」
-    const withinError = errRange !== undefined && Math.abs(changeValue) < errRange;
-    
-    if (withinError) {
-      color = 'var(--text-secondary)';
-      arrow = ' →';
-    } else if (changeValue < -0.01) {
-      color = 'var(--accent-green)';
-      arrow = ' ↓';
-    } else if (changeValue > 0.01) {
-      color = '#ef4444';
-      arrow = ' ↑';
-    }
-    
-    const isOneDecimal = (metricType === 'fat' || metricType === 'waist' || metricType === 'chest' || metricType === 'biceps');
-    const decimalPlaces = isOneDecimal ? 1 : 2;
-    
-    const isPct = unit === '%';
-    const spacing = isPct ? '' : ' ';
-    const futureStr = futureValue.toFixed(decimalPlaces);
-    const changeStr = changeValue >= 0 
-      ? `+${changeValue.toFixed(decimalPlaces)}` 
-      : `${changeValue.toFixed(decimalPlaces)}`;
-      
-    if (element) {
-      element.style.color = color;
-      if (currentValue !== undefined) {
-        const currentStr = currentValue.toFixed(decimalPlaces);
-        element.innerHTML = `
-          ${futureStr}${spacing}${unit}${arrow}
-          <div class="proj-delta" style="font-size: 10px; font-weight: 500; opacity: 0.8; margin-top: 3px; white-space: normal; line-height: 1.4;">
-            現 ${currentStr}${unit} (${changeStr}${spacing}${unit})${errRange !== undefined ? ` · 誤差約 ±${errRange}${spacing}${unit}` : ''}${withinError ? ' · 大致持平' : ''}
-          </div>
-        `;
-      } else {
-        element.innerHTML = `${futureStr}${spacing}${unit} <span class="proj-delta" style="font-size: 11px; font-weight: 500; opacity: 0.85;">(${changeStr}${spacing}${unit})</span>${arrow}`;
-      }
-    }
-  }
 
   function updateDynamicProjectionStatusUI(netDeficit, hasEnoughProtein, hasWeightTraining, weightTrainingMins, totalProtein, targetProtein) {
     if (!el.dynamicProjectionStatus) return;
@@ -2158,650 +1997,8 @@ document.addEventListener('DOMContentLoaded', () => {
     updateCumulativeBodyStateUI();
   }
 
-  // --- Calculate Cumulative Body State based on history ---
-  function calculateCumulativeBodyState(options) {
-    const p = state.profile;
-    
-    // Find earliest actual weight, muscle, and fat percent in history to pin simulation starting points
-    let initialWeight = parseFloat(p.weight) || 70;
-    let initialMuscle = parseFloat(p.muscle) || 30;
-    let initialFatPct = parseFloat(p.fatPercent) || 20;
 
-    const allDatesSorted = Object.keys(state.dailyLogs).sort();
-    
-    // Find earliest weight log
-    for (const d of allDatesSorted) {
-      if (options && options.ignoreActiveDateActuals && d === currentActiveDate) {
-        continue;
-      }
-      const entry = state.dailyLogs[d];
-      if (entry && entry.weight !== undefined && entry.weight !== null && entry.weight > 0) {
-        initialWeight = parseFloat(entry.weight);
-        break;
-      }
-    }
 
-    // Find earliest muscle log
-    for (const d of allDatesSorted) {
-      if (options && options.ignoreActiveDateActuals && d === currentActiveDate) {
-        continue;
-      }
-      const entry = state.dailyLogs[d];
-      if (entry && entry.muscle !== undefined && entry.muscle !== null && entry.muscle > 0) {
-        initialMuscle = parseFloat(entry.muscle);
-        break;
-      }
-    }
-
-    // Find earliest fat percent log
-    for (const d of allDatesSorted) {
-      if (options && options.ignoreActiveDateActuals && d === currentActiveDate) {
-        continue;
-      }
-      const entry = state.dailyLogs[d];
-      if (entry && entry.fatPercent !== undefined && entry.fatPercent !== null && entry.fatPercent > 0) {
-        initialFatPct = parseFloat(entry.fatPercent);
-        break;
-      }
-    }
-
-    const tdee = calculateTdee();
-    const restDays = parseInt(p.restDays) || 0;
-    const trainingDays = Math.max(0, 7 - restDays);
-    const targetProtein = parseFloat(p.targetProtein) || 120;
-    
-    // Filter only dates up to currentActiveDate
-    const pastDates = allDatesSorted.filter(d => d <= currentActiveDate);
-    
-    let cumWeight = initialWeight;
-    let cumMuscle = initialMuscle;
-    let cumFatMass = initialWeight * (initialFatPct / 100);
-    let totalLogsCount = 0;
-    
-    let lastPlotWeight = null;
-    let lastPlotMuscle = null;
-    let lastPlotFat = null;
-    
-    pastDates.forEach(date => {
-      const entry = state.dailyLogs[date];
-      if (!entry) return;
-      
-      let dayWeight = entry.weight;
-      let dayMuscle = entry.muscle;
-      let dayFatPercent = entry.fatPercent;
-
-      if (options && options.ignoreActiveDateActuals && date === currentActiveDate) {
-        dayWeight = undefined;
-        dayMuscle = undefined;
-        dayFatPercent = undefined;
-      }
-
-      const hasWorkouts = entry.workouts && entry.workouts.length > 0;
-      const hasDiet = entry.diet && entry.diet.length > 0;
-      const hasWeight = dayWeight !== undefined && dayWeight !== null && dayWeight > 0;
-      const hasMuscle = dayMuscle !== undefined && dayMuscle !== null && dayMuscle > 0;
-      const hasFat = dayFatPercent !== undefined && dayFatPercent !== null && dayFatPercent > 0;
-      
-      // Only process days that actually have logs
-      if (!hasWorkouts && !hasDiet && !hasWeight && !hasMuscle && !hasFat) return;
-      totalLogsCount++;
-      
-      if (hasWeight) {
-        const currentFatPct = cumWeight > 0 ? (cumFatMass / cumWeight) * 100 : initialFatPct;
-        cumWeight = parseFloat(dayWeight);
-        if (hasFat) {
-          cumFatMass = cumWeight * (parseFloat(dayFatPercent) / 100);
-        } else {
-          cumFatMass = cumWeight * (currentFatPct / 100);
-        }
-      } else {
-        if (hasFat) {
-          cumFatMass = cumWeight * (parseFloat(dayFatPercent) / 100);
-        }
-      }
-      
-      if (hasMuscle) {
-        cumMuscle = parseFloat(dayMuscle);
-      }
-      
-      let plotWeight = hasWeight ? parseFloat(dayWeight) : null;
-      let plotMuscle = hasMuscle ? parseFloat(dayMuscle) : null;
-      let plotFat = hasFat ? parseFloat(dayFatPercent) : null;
-      
-      // 沒有飲食紀錄的日子（例如週末不記錄）不計熱量差：平常的週末已經算在校正後的消耗裡
-      if (hasDiet) {
-        const dayIn = entry.diet.reduce((sum, item) => sum + (parseFloat(item.calories) || 0), 0);
-        const dayWorkoutOut = entry.workouts.reduce((sum, item) => sum + (parseFloat(item.calories) || 0), 0);
-        const dayCalorieBalance = dayIn - (tdee + dayWorkoutOut);
-        
-        const dayWeightChange = dayCalorieBalance / 7700;
-        
-        const dayProtein = entry.diet.reduce((sum, item) => sum + (parseFloat(item.protein) || 0), 0);
-        const hasEnoughProtein = dayProtein >= (targetProtein * 0.8);
-        
-        const weightTrainingMins = entry.workouts
-          .filter(isMuscleGainTraining)
-          .reduce((sum, w) => sum + (parseFloat(w.duration) || 0), 0);
-        const hasWeightTraining = weightTrainingMins >= 30;
-        
-        let dayMuscleChange = 0;
-        if (dayCalorieBalance < 0 && !hasEnoughProtein) {
-          // Low protein deficit drops muscle (35% of loss)
-          dayMuscleChange = dayWeightChange * 0.35;
-        } else if (hasEnoughProtein) {
-          if (hasWeightTraining) {
-            const avgMuscleGrowthCoeff = (trainingDays * 1.0 + restDays * 0.25) / 7;
-            dayMuscleChange = (0.15 * avgMuscleGrowthCoeff) / 7;
-          } else {
-            dayMuscleChange = 0;
-          }
-        }
-        
-        // Apply metabolic adaptation dampening to daily fat loss during deficit
-        const dayFatChange = (dayWeightChange - dayMuscleChange) * FAT_SHARE_OF_CHANGE;
-        
-        cumWeight += dayWeightChange;
-        cumMuscle += dayMuscleChange;
-        cumFatMass += dayFatChange;
-      }
-      
-      if (plotWeight === null) plotWeight = cumWeight;
-      if (plotMuscle === null) plotMuscle = cumMuscle;
-      if (plotFat === null) plotFat = cumWeight > 0 ? (cumFatMass / cumWeight) * 100 : initialFatPct;
-      
-      lastPlotWeight = plotWeight;
-      lastPlotMuscle = plotMuscle;
-      lastPlotFat = plotFat;
-    });
-    
-    const activeLog = state.dailyLogs[currentActiveDate] || {};
-    const ignoreActuals = options && options.ignoreActiveDateActuals;
-    const activeHasWeight = activeLog.weight !== undefined && activeLog.weight !== null && activeLog.weight > 0;
-    const activeHasMuscle = activeLog.muscle !== undefined && activeLog.muscle !== null && activeLog.muscle > 0;
-    const activeHasFat = activeLog.fatPercent !== undefined && activeLog.fatPercent !== null && activeLog.fatPercent > 0;
-
-    let finalWeight = (activeHasWeight && !ignoreActuals) ? parseFloat(activeLog.weight) : cumWeight;
-    let finalMuscle = (activeHasMuscle && !ignoreActuals) ? parseFloat(activeLog.muscle) : cumMuscle;
-    let finalFatPercent = (activeHasFat && !ignoreActuals) ? parseFloat(activeLog.fatPercent) : (cumWeight > 0 ? (cumFatMass / cumWeight) * 100 : initialFatPct);
-    
-    // Clamp to logical limits
-    const minFatPctFloor = (p.gender === 'female' ? 10.0 : 3.0); // Biological essential fat floor limit
-    finalWeight = Math.max(30, finalWeight);
-    finalMuscle = Math.max(10, finalMuscle);
-    finalFatPercent = Math.max(minFatPctFloor, Math.min(99, finalFatPercent));
-    
-    return {
-      weight: finalWeight,
-      muscle: finalMuscle,
-      fatPercent: finalFatPercent,
-      totalLogsCount
-    };
-  }
-
-  // --- Get Body State History Up To a Target Date ---
-  function getBodyStateHistoryUpTo(maxDateStr, options) {
-    const p = state.profile;
-    // 沒有實際量測的日子，圍度估算也要套用校準值（與首頁估算一致）；校準計算本身不套用，避免循環
-    const sizeCal = (options && options.noSizeOffset) ? { waist: 0, chest: 0, biceps: 0 } : calculateMeasurementOffsets();
-    
-    // Find earliest actual weight, muscle, and fat percent in history to pin simulation starting points
-    let initialWeight = parseFloat(p.weight) || 70;
-    let initialMuscle = parseFloat(p.muscle) || 30;
-    let initialFatPct = parseFloat(p.fatPercent) || 20;
-
-    const allDatesSorted = Object.keys(state.dailyLogs).sort();
-    
-    // Find earliest weight log
-    for (const d of allDatesSorted) {
-      if (options && options.ignoreActiveDateActuals && d === currentActiveDate) {
-        continue;
-      }
-      const entry = state.dailyLogs[d];
-      if (entry && entry.weight !== undefined && entry.weight !== null && entry.weight > 0) {
-        initialWeight = parseFloat(entry.weight);
-        break;
-      }
-    }
-
-    // Find earliest muscle log
-    for (const d of allDatesSorted) {
-      if (options && options.ignoreActiveDateActuals && d === currentActiveDate) {
-        continue;
-      }
-      const entry = state.dailyLogs[d];
-      if (entry && entry.muscle !== undefined && entry.muscle !== null && entry.muscle > 0) {
-        initialMuscle = parseFloat(entry.muscle);
-        break;
-      }
-    }
-
-    // Find earliest fat percent log
-    for (const d of allDatesSorted) {
-      if (options && options.ignoreActiveDateActuals && d === currentActiveDate) {
-        continue;
-      }
-      const entry = state.dailyLogs[d];
-      if (entry && entry.fatPercent !== undefined && entry.fatPercent !== null && entry.fatPercent > 0) {
-        initialFatPct = parseFloat(entry.fatPercent);
-        break;
-      }
-    }
-
-    const tdee = calculateTdee();
-    const restDays = parseInt(p.restDays) || 0;
-    const trainingDays = Math.max(0, 7 - restDays);
-    const targetProtein = parseFloat(p.targetProtein) || 120;
-    
-    let cumWeight = initialWeight;
-    let cumMuscle = initialMuscle;
-    let cumFatMass = initialWeight * (initialFatPct / 100);
-    
-    const weightHistory = {}; // key: dateStr, value: weight
-    const muscleHistory = {}; // key: dateStr, value: muscle
-    const fatPercentHistory = {}; // key: dateStr, value: fatPercent
-    const waistHistory = {};
-    const chestHistory = {};
-    const bicepsHistory = {};
-    
-    allDatesSorted.forEach(date => {
-      if (date > maxDateStr) return;
-      
-      const entry = state.dailyLogs[date];
-      if (!entry) return;
-      
-      let dayWeight = entry.weight;
-      let dayMuscle = entry.muscle;
-      let dayFatPercent = entry.fatPercent;
-
-      if (options && options.ignoreActiveDateActuals && date === currentActiveDate) {
-        dayWeight = undefined;
-        dayMuscle = undefined;
-        dayFatPercent = undefined;
-      }
-
-      const hasWorkouts = entry.workouts && entry.workouts.length > 0;
-      const hasDiet = entry.diet && entry.diet.length > 0;
-      const hasWeight = dayWeight !== undefined && dayWeight !== null && dayWeight > 0;
-      const hasMuscle = dayMuscle !== undefined && dayMuscle !== null && dayMuscle > 0;
-      const hasFat = dayFatPercent !== undefined && dayFatPercent !== null && dayFatPercent > 0;
-      
-      if (hasWeight) {
-        const currentFatPct = cumWeight > 0 ? (cumFatMass / cumWeight) * 100 : initialFatPct;
-        cumWeight = parseFloat(dayWeight);
-        if (hasFat) {
-          cumFatMass = cumWeight * (parseFloat(dayFatPercent) / 100);
-        } else {
-          cumFatMass = cumWeight * (currentFatPct / 100);
-        }
-      } else {
-        if (hasFat) {
-          cumFatMass = cumWeight * (parseFloat(dayFatPercent) / 100);
-        }
-      }
-      
-      if (hasMuscle) {
-        cumMuscle = parseFloat(dayMuscle);
-      }
-      
-      let plotWeight = hasWeight ? parseFloat(dayWeight) : null;
-      let plotMuscle = hasMuscle ? parseFloat(dayMuscle) : null;
-      let plotFat = hasFat ? parseFloat(dayFatPercent) : null;
-
-      // 沒有飲食紀錄的日子（例如週末不記錄）不計熱量差：平常的週末已經算在校正後的消耗裡
-      if (hasDiet) {
-        const dayIn = entry.diet.reduce((sum, item) => sum + (parseFloat(item.calories) || 0), 0);
-        const dayWorkoutOut = entry.workouts.reduce((sum, item) => sum + (parseFloat(item.calories) || 0), 0);
-        const dayCalorieBalance = dayIn - (tdee + dayWorkoutOut);
-        
-        const dayWeightChange = dayCalorieBalance / 7700;
-        
-        const dayProtein = entry.diet.reduce((sum, item) => sum + (parseFloat(item.protein) || 0), 0);
-        const hasEnoughProtein = dayProtein >= (targetProtein * 0.8);
-        
-        const weightTrainingMins = entry.workouts
-          .filter(isMuscleGainTraining)
-          .reduce((sum, w) => sum + (parseFloat(w.duration) || 0), 0);
-        const hasWeightTraining = weightTrainingMins >= 30;
-        
-        let dayMuscleChange = 0;
-        if (dayCalorieBalance < 0 && !hasEnoughProtein) {
-          dayMuscleChange = dayWeightChange * 0.35;
-        } else if (hasEnoughProtein) {
-          if (hasWeightTraining) {
-            const avgMuscleGrowthCoeff = (trainingDays * 1.0 + restDays * 0.25) / 7;
-            dayMuscleChange = (0.15 * avgMuscleGrowthCoeff) / 7;
-          } else {
-            dayMuscleChange = 0;
-          }
-        }
-        
-        // Apply metabolic adaptation dampening to daily fat loss during deficit
-        const dayFatChange = (dayWeightChange - dayMuscleChange) * FAT_SHARE_OF_CHANGE;
-        
-        cumWeight += dayWeightChange;
-        cumMuscle += dayMuscleChange;
-        cumFatMass += dayFatChange;
-      }
-      
-      const minFatPctFloor = (p.gender === 'female' ? 10.0 : 3.0); // Biological essential fat floor limit
-      if (plotWeight === null) plotWeight = cumWeight;
-      if (plotMuscle === null) plotMuscle = cumMuscle;
-      if (plotFat === null) plotFat = cumWeight > 0 ? Math.max(minFatPctFloor, (cumFatMass / cumWeight) * 100) : initialFatPct;
-
-      weightHistory[date] = plotWeight;
-      muscleHistory[date] = plotMuscle;
-      fatPercentHistory[date] = plotFat;
-      
-      const gender = p.gender || 'male';
-      const heightVal = parseFloat(p.height) || 175;
-      
-      let dayWaist = entry.waist;
-      let dayChest = entry.chest;
-      let dayBiceps = entry.biceps;
-      if (options && options.ignoreActiveDateActuals && date === currentActiveDate) {
-        dayWaist = undefined;
-        dayChest = undefined;
-        dayBiceps = undefined;
-      }
-      
-      let plotWaist = (dayWaist !== undefined && dayWaist !== null && parseFloat(dayWaist) > 0) ? parseFloat(dayWaist) : null;
-      let plotChest = (dayChest !== undefined && dayChest !== null && parseFloat(dayChest) > 0) ? parseFloat(dayChest) : null;
-      let plotBiceps = (dayBiceps !== undefined && dayBiceps !== null && parseFloat(dayBiceps) > 0) ? parseFloat(dayBiceps) : null;
-      
-      const baseSizes = calculateBaseBodyMeasurements(gender, heightVal, plotWeight, plotFat);
-      if (plotWaist === null) plotWaist = baseSizes.waist + sizeCal.waist;
-      if (plotChest === null) plotChest = baseSizes.chest + sizeCal.chest;
-      if (plotBiceps === null) plotBiceps = baseSizes.biceps + sizeCal.biceps;
-      
-      waistHistory[date] = plotWaist;
-      chestHistory[date] = plotChest;
-      bicepsHistory[date] = plotBiceps;
-    });
-    
-    return {
-      weightHistory,
-      muscleHistory,
-      fatPercentHistory,
-      waistHistory,
-      chestHistory,
-      bicepsHistory
-    };
-  }
-
-  // --- Map Date Range to Estimated Body State Trends ---
-  function getBodyStateTrendForDates(datesRange) {
-    const p = state.profile;
-    const initialWeight = parseFloat(p.weight) || 70;
-    const initialMuscle = parseFloat(p.muscle) || 30;
-    const initialFatPct = parseFloat(p.fatPercent) || 20;
-    
-    const history = getBodyStateHistoryUpTo(currentActiveDate);
-    const weightHistory = history.weightHistory;
-    const muscleHistory = history.muscleHistory;
-    const fatPercentHistory = history.fatPercentHistory;
-    const waistHistory = history.waistHistory;
-    const chestHistory = history.chestHistory;
-    const bicepsHistory = history.bicepsHistory;
-    
-    const sortedLoggedDates = Object.keys(weightHistory).sort();
-    
-    function getSmoothedRecentVal(key, fallbackVal) {
-      const dActiveTemp = new Date(currentActiveDate + 'T00:00:00');
-      let sum = 0;
-      let count = 0;
-      for (let i = 0; i < 14; i++) {
-        const d = new Date(dActiveTemp);
-        d.setDate(dActiveTemp.getDate() - i);
-        const pad = (n) => String(n).padStart(2, '0');
-        const dateStr = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-        
-        const entry = state.dailyLogs[dateStr];
-        if (entry && entry[key] !== undefined && entry[key] !== null && parseFloat(entry[key]) > 0) {
-          sum += parseFloat(entry[key]);
-          count++;
-          if (count >= 1) break; // 基準值改為最近一次紀錄（例如今天填的體重），不再平均前幾筆
-        }
-      }
-      return count > 0 ? (sum / count) : fallbackVal;
-    }
-
-    const todayWeight = getSmoothedRecentVal('weight', initialWeight);
-    const todayMuscle = getSmoothedRecentVal('muscle', initialMuscle);
-    const todayFatPct = getSmoothedRecentVal('fatPercent', initialFatPct);
-    
-    let todayWaist = waistHistory[currentActiveDate] || 0;
-    let todayChest = chestHistory[currentActiveDate] || 0;
-    let todayBiceps = bicepsHistory[currentActiveDate] || 0;
-    
-    const baseSizesToday = calculateBodyMeasurements(p.gender || 'male', parseFloat(p.height) || 175, todayWeight, todayFatPct);
-    if (!todayWaist) todayWaist = parseFloat(baseSizesToday.waist);
-    if (!todayChest) todayChest = parseFloat(baseSizesToday.chest);
-    if (!todayBiceps) todayBiceps = parseFloat(baseSizesToday.biceps);
-    
-    // Calculate 14-day rolling average data (covering 2 full weekend cycles) up to currentActiveDate for stable chart trend projections
-    let sum14In = 0;
-    let sum14WorkoutOut = 0;
-    let sum14WorkoutMins = 0;
-    let sum14Protein = 0;
-    let sum14WeightTrainingMins = 0;
-    let loggedDietDays = 0;
-    const windowSize = 14;
-    
-    // Track actual weight trend for empirical feedback calibration
-    const actualWeightLogs = [];
-    
-    const tdee = calculateTdee();
-    const dActive = new Date(currentActiveDate + 'T00:00:00');
-    for (let i = 0; i < windowSize; i++) {
-      const d = new Date(dActive);
-      d.setDate(dActive.getDate() - i);
-      const pad = (n) => String(n).padStart(2, '0');
-      const dateStr = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-      
-      const entry = state.dailyLogs[dateStr];
-      if (entry) {
-        const hasDiet = entry.diet && entry.diet.length > 0;
-        if (hasDiet) {
-          sum14In += entry.diet.reduce((sum, item) => sum + (parseFloat(item.calories) || 0), 0);
-          sum14Protein += entry.diet.reduce((sum, item) => sum + (parseFloat(item.protein) || 0), 0);
-          loggedDietDays++;
-        }
-        
-        if (entry.weight !== undefined && entry.weight !== null && parseFloat(entry.weight) > 0) {
-          actualWeightLogs.push({ dateStr, weight: parseFloat(entry.weight) });
-        }
-        
-        const dayWorkout = entry.workouts ? entry.workouts.reduce((sum, item) => sum + (parseFloat(item.calories) || 0), 0) : 0;
-        const dayMins = entry.workouts ? entry.workouts.reduce((sum, w) => sum + (parseFloat(w.duration) || 0), 0) : 0;
-        const dayWeightTraining = entry.workouts ? entry.workouts.filter(isMuscleGainTraining).reduce((sum, w) => sum + (parseFloat(w.duration) || 0), 0) : 0;
-        
-        sum14WorkoutOut += dayWorkout;
-        sum14WorkoutMins += dayMins;
-        sum14WeightTrainingMins += dayWeightTraining;
-      }
-    }
-    
-    const avgDailyIn = loggedDietDays > 0 ? (sum14In / loggedDietDays) : tdee;
-    const avgDailyWorkoutOutRaw = sum14WorkoutOut / windowSize;
-    const avgDailyWorkoutMins = sum14WorkoutMins / windowSize;
-    const avgDoubleCounted = Math.round((calculateBmr() / 1440) * avgDailyWorkoutMins);
-    const avgDailyWorkoutOut = Math.max(0, avgDailyWorkoutOutRaw - avgDoubleCounted);
-    
-    const avgDailyProtein = loggedDietDays > 0 ? (sum14Protein / loggedDietDays) : 0;
-    const targetProtein = parseFloat(p.targetProtein) || 120;
-    const hasEnoughProtein = avgDailyProtein >= (targetProtein * 0.8);
-    const sum7WeightTrainingMins = sum14WeightTrainingMins / (windowSize / 7);
-    const weightTrainingFactor = sum7WeightTrainingMins > 0 ? Math.min(1.2, sum7WeightTrainingMins / 90) : 0;
-    const hasWeightTraining = sum7WeightTrainingMins > 0;
-    
-    let avgDailyBalance = avgDailyIn - (tdee + avgDailyWorkoutOut);
-    
-    // Blend with empirical weight trend using smoothed moving averages over up to 30 days to avoid single-day water weight distortions
-    const allDatesSorted = Object.keys(state.dailyLogs).sort();
-    const pastDates30 = allDatesSorted.filter(d => d <= currentActiveDate).slice(-30);
-    const actualWeightLogs30 = [];
-    pastDates30.forEach(d => {
-      const entry = state.dailyLogs[d];
-      if (entry && entry.weight !== undefined && entry.weight !== null && parseFloat(entry.weight) > 0) {
-        actualWeightLogs30.push({ dateStr: d, weight: parseFloat(entry.weight) });
-      }
-    });
-
-    if (actualWeightLogs30.length >= 4) {
-      actualWeightLogs30.sort((a, b) => a.dateStr.localeCompare(b.dateStr));
-      const first3 = actualWeightLogs30.slice(0, 3);
-      const last3 = actualWeightLogs30.slice(-3);
-      const avgFirstW = first3.reduce((sum, item) => sum + item.weight, 0) / first3.length;
-      const avgLastW = last3.reduce((sum, item) => sum + item.weight, 0) / last3.length;
-      
-      const firstDateObj = new Date(first3[0].dateStr + 'T00:00:00');
-      const lastDateObj = new Date(last3[last3.length - 1].dateStr + 'T00:00:00');
-      const daysDiff = Math.max(1, Math.round((lastDateObj - firstDateObj) / (1000 * 60 * 60 * 24)));
-      
-      if (daysDiff >= 7) {
-        const empiricalSlopeWeightPerDay = (avgLastW - avgFirstW) / daysDiff;
-        const empiricalBalance = empiricalSlopeWeightPerDay * 7700;
-        // 混入體重斜率的比例（EMPIRICAL_BLEND）；回測後設為 0：熱量模型已用 56 天體重趨勢校正過，再混入短期斜率反而高估變化
-        avgDailyBalance = (avgDailyBalance * (1 - EMPIRICAL_BLEND)) + (empiricalBalance * EMPIRICAL_BLEND);
-      }
-    }
-    
-    const dailyProjWeightChange = avgDailyBalance / 7700 * FORECAST_DAMP;
-    
-    const restDays = parseInt(p.restDays) || 0;
-    const trainingDays = Math.max(0, 7 - restDays);
-    
-    let dailyProjMuscleChange = 0;
-    if (avgDailyBalance < 0 && !hasEnoughProtein) {
-      dailyProjMuscleChange = dailyProjWeightChange * 0.35;
-    } else if (hasEnoughProtein) {
-      if (hasWeightTraining) {
-        const avgMuscleGrowthCoeff = ((trainingDays * 1.0 + restDays * 0.25) / 7) * weightTrainingFactor;
-        dailyProjMuscleChange = (0.6 * avgMuscleGrowthCoeff) / 30;
-      } else {
-        dailyProjMuscleChange = 0;
-      }
-    }
-    
-    // 體重變化中屬於脂肪的比例（FAT_SHARE_OF_CHANGE），與首頁 7/30 天推估一致
-    const dailyProjFatChange = (dailyProjWeightChange - dailyProjMuscleChange) * FAT_SHARE_OF_CHANGE;
-    
-    const weightTrend = [];
-    const muscleTrend = [];
-    const fatPercentTrend = [];
-    const waistTrend = [];
-    const chestTrend = [];
-    const bicepsTrend = [];
-    
-    datesRange.forEach(date => {
-      if (date <= currentActiveDate) {
-        let wVal = weightHistory[date];
-        let mVal = muscleHistory[date];
-        let fVal = fatPercentHistory[date];
-        let waistVal = waistHistory[date];
-        let chestVal = chestHistory[date];
-        let bicepsVal = bicepsHistory[date];
-        
-        if (wVal === undefined) {
-          let latestDate = null;
-          for (let i = sortedLoggedDates.length - 1; i >= 0; i--) {
-            if (sortedLoggedDates[i] <= date) {
-              latestDate = sortedLoggedDates[i];
-              break;
-            }
-          }
-          wVal = latestDate ? weightHistory[latestDate] : initialWeight;
-        }
-        if (mVal === undefined) {
-          let latestDate = null;
-          for (let i = sortedLoggedDates.length - 1; i >= 0; i--) {
-            if (sortedLoggedDates[i] <= date) {
-              latestDate = sortedLoggedDates[i];
-              break;
-            }
-          }
-          mVal = latestDate ? muscleHistory[latestDate] : initialMuscle;
-        }
-        if (fVal === undefined) {
-          let latestDate = null;
-          for (let i = sortedLoggedDates.length - 1; i >= 0; i--) {
-            if (sortedLoggedDates[i] <= date) {
-              latestDate = sortedLoggedDates[i];
-              break;
-            }
-          }
-          fVal = latestDate ? fatPercentHistory[latestDate] : initialFatPct;
-        }
-        if (waistVal === undefined) {
-          let latestDate = null;
-          for (let i = sortedLoggedDates.length - 1; i >= 0; i--) {
-            if (sortedLoggedDates[i] <= date) {
-              latestDate = sortedLoggedDates[i];
-              break;
-            }
-          }
-          waistVal = latestDate ? waistHistory[latestDate] : parseFloat(baseSizesToday.waist);
-        }
-        if (chestVal === undefined) {
-          let latestDate = null;
-          for (let i = sortedLoggedDates.length - 1; i >= 0; i--) {
-            if (sortedLoggedDates[i] <= date) {
-              latestDate = sortedLoggedDates[i];
-              break;
-            }
-          }
-          chestVal = latestDate ? chestHistory[latestDate] : parseFloat(baseSizesToday.chest);
-        }
-        if (bicepsVal === undefined) {
-          let latestDate = null;
-          for (let i = sortedLoggedDates.length - 1; i >= 0; i--) {
-            if (sortedLoggedDates[i] <= date) {
-              latestDate = sortedLoggedDates[i];
-              break;
-            }
-          }
-          bicepsVal = latestDate ? bicepsHistory[latestDate] : parseFloat(baseSizesToday.biceps);
-        }
-        
-        weightTrend.push(parseFloat(parseFloat(wVal).toFixed(2)));
-        muscleTrend.push(parseFloat(parseFloat(mVal).toFixed(2)));
-        fatPercentTrend.push(parseFloat(parseFloat(fVal).toFixed(1)));
-        waistTrend.push(parseFloat(parseFloat(waistVal).toFixed(1)));
-        chestTrend.push(parseFloat(parseFloat(chestVal).toFixed(1)));
-        bicepsTrend.push(parseFloat(parseFloat(bicepsVal).toFixed(1)));
-      } else {
-        const d1 = new Date(currentActiveDate + 'T00:00:00');
-        const d2 = new Date(date + 'T00:00:00');
-        const diffTime = Math.abs(d2 - d1);
-        const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-        
-        const projWeight = Math.max(30, todayWeight + (diffDays * dailyProjWeightChange));
-        const projMuscle = Math.max(10, todayMuscle + (diffDays * dailyProjMuscleChange));
-        
-        const baseFatMass = todayWeight * (todayFatPct / 100);
-        const projFatMass = Math.max(1, baseFatMass + (diffDays * dailyProjFatChange));
-        const projFatPct = Math.max(p.gender === 'female' ? 10.0 : 3.0, Math.min(99, (projFatMass / projWeight) * 100));
-        
-        const projSizes = calculateBodyMeasurements(p.gender || 'male', parseFloat(p.height) || 175, projWeight, projFatPct);
-        
-        weightTrend.push(parseFloat(projWeight.toFixed(2)));
-        muscleTrend.push(parseFloat(projMuscle.toFixed(2)));
-        fatPercentTrend.push(parseFloat(projFatPct.toFixed(1)));
-        waistTrend.push(parseFloat(parseFloat(projSizes.waist).toFixed(1)));
-        chestTrend.push(parseFloat(parseFloat(projSizes.chest).toFixed(1)));
-        bicepsTrend.push(parseFloat(parseFloat(projSizes.biceps).toFixed(1)));
-      }
-    });
-    
-    return {
-      weightTrend,
-      muscleTrend,
-      fatPercentTrend,
-      waistTrend,
-      chestTrend,
-      bicepsTrend
-    };
-  }
 
   // --- Cross-Chart Hover Syncing logic ---
   let isSyncingHover = false;
@@ -2867,39 +2064,22 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     
     const dates = getPastDatesRange(currentActiveDate, activeChartRange);
-    const trends = getBodyStateTrendForDates(dates);
+    const F = buildForecast();
+    const todayIdx = dates.indexOf(currentActiveDate);
     
     const labels = dates.map(d => {
       const parts = d.split('-');
       return `${parseInt(parts[1])}/${parseInt(parts[2])}`;
     });
 
-    // 過去：只取實際紀錄值（沒有紀錄為 null，線段跨過去）
-    // 今天之後：使用推估值（仍以虛線顯示，見 segment 設定）
-    // 今天沒有紀錄時，用推估值銜接，避免斷線
-    function actualSeries(field, trendArr) {
-      // 推估線平移到「今天顯示的數值」上，避免推估的起點（平滑後的趨勢）和今天的實際值對不上而跳動
-      const todayIdx = dates.indexOf(currentActiveDate);
-      const todayLog = state.dailyLogs[currentActiveDate];
-      const todayActual = todayLog ? parseFloat(todayLog[field]) : NaN;
-      const todayVal = todayActual > 0 ? todayActual : (todayIdx >= 0 ? trendArr[todayIdx] : NaN);
-      // 推估線是線性外推：今天的推估基準 = 明天的推估值 − 每日變化量
-      let delta = 0;
-      if (todayIdx >= 0 && todayIdx + 2 < trendArr.length && isFinite(todayVal)) {
-        const dailyStep = trendArr[todayIdx + 2] - trendArr[todayIdx + 1];
-        const projBase = trendArr[todayIdx + 1] - dailyStep;
-        delta = todayVal - projBase;
-      }
-
-      return dates.map((d, i) => {
-        if (d > currentActiveDate) return parseFloat((trendArr[i] + delta).toFixed(2));
-        const e = state.dailyLogs[d];
-        const v = e ? parseFloat(e[field]) : NaN;
-        if (v > 0) return parseFloat(v.toFixed(2));
-        return d === currentActiveDate ? parseFloat(trendArr[i].toFixed(2)) : null;
-      });
-    }
-
+    // 過去：只畫實際紀錄（沒有紀錄為 null，線段跨過去）；未來：從近 7 天平均出發的兩條虛線
+    const actualSeries = field => dates.map((d, i) => i > todayIdx ? null : bodyVal(d, field));
+    const futureSeries = (field, path) => dates.map((d, i) => {
+      if (i < todayIdx) return null;
+      const v = F.at(field, i - todayIdx, path);
+      return v === null ? null : parseFloat(v.toFixed(2));
+    });
+    
     // 3 個月趨勢：每個資料點給固定寬度，手機上可左右滑動；7 / 30 天維持符合容器寬度
     const PX_PER_POINT = activeChartRange === 90 ? 8 : 0;
     const innerCanvases = document.querySelectorAll('.chart-inner-canvas');
@@ -2918,7 +2098,7 @@ document.addEventListener('DOMContentLoaded', () => {
     });
     
     // Helper function to generate single independent chart
-    function createSingleChart(canvasId, label, data, color, unit, key) {
+    function createSingleChart(canvasId, label, field, color, unit, key) {
       const canvas = document.getElementById(canvasId);
       if (!canvas) return null;
       
@@ -2929,7 +2109,7 @@ document.addEventListener('DOMContentLoaded', () => {
           labels: labels,
           datasets: [{
             label: label,
-            data: data,
+            data: actualSeries(field),
             spanGaps: true, // 跨過沒有紀錄的日子，直接連接前後兩筆真實數據
             borderColor: color,
             backgroundColor: 'rgba(255, 255, 255, 0)',
@@ -2940,14 +2120,14 @@ document.addEventListener('DOMContentLoaded', () => {
             pointRadius: activeChartRange === 7 ? 4 : (activeChartRange === 30 ? 2.5 : 0),
             pointHoverRadius: 5,
             pointHitRadius: 15,
-            tension: 0.3,
-            segment: {
-              borderDash: ctx => {
-                const limit = activeChartRange === 7 ? 3 : (activeChartRange === 30 ? 14 : 60);
-                return ctx.p1DataIndex > limit ? [5, 5] : undefined;
-              }
-            }
-          }]
+            tension: 0.3
+          },
+          ...[['now', '照最近這樣', '#a59db8'], ['best', '照你最好的那段', '#0fb37a']]
+            .filter(([path]) => path === 'now' || (F.best && F.ratio[field]))
+            .map(([path, name, c]) => ({
+              label: name, data: futureSeries(field, path), borderColor: c, backgroundColor: 'transparent',
+              borderWidth: 2, borderDash: [5, 5], pointRadius: 0, pointHoverRadius: 4, pointHitRadius: 15, tension: 0
+            }))]
         },
         options: {
           responsive: true,
@@ -2991,7 +2171,7 @@ document.addEventListener('DOMContentLoaded', () => {
                   const val = context.parsed.y;
                   if (val === null || val === undefined) return '';
                   const formattedVal = (key === 'weight' || key === 'muscle') ? val.toFixed(2) : val.toFixed(1);
-                  return `${label}: ${formattedVal} ${unit}`;
+                  return `${context.dataset.label}: ${formattedVal} ${unit}`;
                 }
               }
             }
@@ -3036,16 +2216,16 @@ document.addEventListener('DOMContentLoaded', () => {
     
     // Instantiate all 6 independent charts
     // 圖表只畫「真的有記錄」的數值；沒記錄的日子為 null，線段直接跨過去（spanGaps），不再用假資料補線
-    historyCharts.weight = createSingleChart('chart-weight', '體重', actualSeries('weight', trends.weightTrend), '#8b5cf6', 'kg', 'weight');
-    historyCharts.muscle = createSingleChart('chart-muscle', '肌肉量', actualSeries('muscle', trends.muscleTrend), '#10b981', 'kg', 'muscle');
-    historyCharts.fat = createSingleChart('chart-fat', '體脂率', actualSeries('fatPercent', trends.fatPercentTrend), '#ff6b00', '%', 'fat');
-    historyCharts.waist = createSingleChart('chart-waist', '腰圍', actualSeries('waist', trends.waistTrend), '#06b6d4', 'cm', 'waist');
-    historyCharts.chest = createSingleChart('chart-chest', '胸圍', actualSeries('chest', trends.chestTrend), '#ec4899', 'cm', 'chest');
-    historyCharts.biceps = createSingleChart('chart-biceps', '手臂圍', actualSeries('biceps', trends.bicepsTrend), '#f59e0b', 'cm', 'biceps');
+    historyCharts.weight = createSingleChart('chart-weight', '體重', 'weight', '#8b5cf6', 'kg', 'weight');
+    historyCharts.muscle = createSingleChart('chart-muscle', '肌肉量', 'muscle', '#10b981', 'kg', 'muscle');
+    historyCharts.fat = createSingleChart('chart-fat', '體脂率', 'fatPercent', '#ff6b00', '%', 'fat');
+    historyCharts.waist = createSingleChart('chart-waist', '腰圍', 'waist', '#06b6d4', 'cm', 'waist');
+    historyCharts.chest = createSingleChart('chart-chest', '胸圍', 'chest', '#ec4899', 'cm', 'chest');
+    historyCharts.biceps = createSingleChart('chart-biceps', '手臂圍', 'biceps', '#f59e0b', 'cm', 'biceps');
 
-    // 預設捲到最右邊（最近兩個月），不用先往左找
+    // 預設把「今天」放在中間：左邊看得到最近的紀錄，右邊看得到推估
     document.querySelectorAll('.chart-canvas-container').forEach(c => {
-      c.scrollLeft = c.scrollWidth;
+      c.scrollLeft = c.scrollWidth * (todayIdx / (dates.length - 1)) - c.clientWidth / 2;
     });
   }
 
@@ -3083,307 +2263,6 @@ document.addEventListener('DOMContentLoaded', () => {
     renderHistoryChart();
   };
 
-  // --- Update Cumulative Body State UI ---
-  function updateCumulativeBodyStateUI() {
-    const estSim = calculateCumulativeBodyState({ ignoreActiveDateActuals: true });
-    const estActual = calculateCumulativeBodyState();
-    lastEstimatedBodyState = estActual;
-    const est = estActual;
-    
-    const log = getActiveLog();
-    const hasActualWeight = log.weight !== undefined && log.weight !== null && log.weight > 0;
-    const hasActualMuscle = log.muscle !== undefined && log.muscle !== null && log.muscle > 0;
-    const hasActualFat = log.fatPercent !== undefined && log.fatPercent !== null && log.fatPercent > 0;
-    const hasActualWaist = log.waist !== undefined && log.waist !== null && log.waist > 0;
-    const hasActualChest = log.chest !== undefined && log.chest !== null && log.chest > 0;
-    const hasActualBiceps = log.biceps !== undefined && log.biceps !== null && log.biceps > 0;
-    
-    const formatValWithActual = (element, simVal, actualVal, hasActual, unit, decimals = 2) => {
-      if (!element) return;
-      const simStr = simVal.toFixed(decimals);
-      if (hasActual) {
-        const actStr = actualVal.toFixed(decimals);
-        const diff = actualVal - simVal;
-        const diffSign = diff >= 0 ? '+' : '';
-        const diffColor = Math.abs(diff) < 0.01 ? 'var(--text-secondary)' : (diff > 0 ? '#ef4444' : 'var(--accent-green)');
-        element.innerHTML = `
-          <div style="font-size: 11px; font-weight: 500; opacity: 0.8; margin-bottom: 2px;">估算: ${simStr}${unit}</div>
-          <div style="font-size: 15px; font-weight: 700; color: var(--text-primary);">實際: ${actStr}${unit}</div>
-          <div style="font-size: 10px; font-weight: 600; color: ${diffColor}; margin-top: 1px;">誤差: ${diffSign}${diff.toFixed(decimals)}${unit}</div>
-        `;
-      } else {
-        element.innerHTML = `
-          <span style="font-size: 16px; font-weight: 700; color: var(--text-primary);">${simStr}${unit}</span>
-          <div style="font-size: 9px; font-weight: 500; opacity: 0.5; margin-top: 2px;">(未填實際值)</div>
-        `;
-      }
-    };
-
-    formatValWithActual(el.estWeightVal, estSim.weight, estActual.weight, hasActualWeight, ' kg', 2);
-    formatValWithActual(el.estMuscleVal, estSim.muscle, estActual.muscle, hasActualMuscle, ' kg', 2);
-    formatValWithActual(el.estFatVal, estSim.fatPercent, estActual.fatPercent, hasActualFat, ' %', 1);
-    
-    const sizesSim = calculateBodyMeasurements(state.profile.gender, state.profile.height, estSim.weight, estSim.fatPercent);
-    const actualWaist = hasActualWaist ? parseFloat(log.waist) : null;
-    const actualChest = hasActualChest ? parseFloat(log.chest) : null;
-    const actualBiceps = hasActualBiceps ? parseFloat(log.biceps) : null;
-    
-    const offsets = calculateMeasurementOffsets();
-    
-    const formatSizeWithActual = (element, simValStr, actualVal, hasActual, offsetVal, labelColor) => {
-      if (!element) return;
-      const simVal = parseFloat(simValStr);
-      const offsetSign = offsetVal >= 0 ? '+' : '';
-      const offsetText = offsetVal !== 0 ? ` <span style="font-size: 9px; opacity: 0.65; color: var(--text-secondary); white-space: nowrap;">(校準: ${offsetSign}${offsetVal.toFixed(1)}cm)</span>` : '';
-      
-      if (hasActual) {
-        const diff = actualVal - simVal;
-        const diffSign = diff >= 0 ? '+' : '';
-        const diffColor = Math.abs(diff) < 0.01 ? 'var(--text-secondary)' : (diff > 0 ? '#ef4444' : 'var(--accent-green)');
-        element.innerHTML = `
-          <div style="font-size: 11px; font-weight: 500; opacity: 0.8; margin-bottom: 2px;">估算: ${simVal.toFixed(1)}cm${offsetText}</div>
-          <div style="font-size: 13px; font-weight: 700; color: ${labelColor};">實際: ${actualVal.toFixed(1)}cm</div>
-          <div style="font-size: 9px; font-weight: 600; color: ${diffColor}; margin-top: 1px;">誤差: ${diffSign}${diff.toFixed(1)}cm</div>
-        `;
-      } else {
-        element.innerHTML = `
-          <span style="font-size: 14px; font-weight: 700; color: ${labelColor};">${simVal.toFixed(1)} cm</span>${offsetText}
-          <div style="font-size: 9px; font-weight: 500; opacity: 0.5; margin-top: 2px;">(未填實際值)</div>
-        `;
-      }
-    };
-    
-    formatSizeWithActual(el.estWaistVal, sizesSim.waist, actualWaist, hasActualWaist, offsets.waist, 'var(--accent-green)');
-    formatSizeWithActual(el.estChestVal, sizesSim.chest, actualChest, hasActualChest, offsets.chest, 'var(--accent-purple)');
-    formatSizeWithActual(el.estBicepsVal, sizesSim.biceps, actualBiceps, hasActualBiceps, offsets.biceps, 'var(--accent-orange)');
-    
-    if (el.inputDailyWeight) {
-      el.inputDailyWeight.value = (log.weight !== undefined && log.weight !== null) ? parseFloat(log.weight).toFixed(2) : '';
-    }
-    if (el.inputDailyMuscle) {
-      el.inputDailyMuscle.value = (log.muscle !== undefined && log.muscle !== null) ? parseFloat(log.muscle).toFixed(2) : '';
-    }
-    if (el.inputDailyFat) {
-      el.inputDailyFat.value = (log.fatPercent !== undefined && log.fatPercent !== null) ? parseFloat(log.fatPercent).toFixed(1) : '';
-    }
-    if (el.inputDailyWaist) {
-      el.inputDailyWaist.value = (log.waist !== undefined && log.waist !== null) ? parseFloat(log.waist).toFixed(1) : '';
-    }
-    if (el.inputDailyChest) {
-      el.inputDailyChest.value = (log.chest !== undefined && log.chest !== null) ? parseFloat(log.chest).toFixed(1) : '';
-    }
-    if (el.inputDailyBiceps) {
-      el.inputDailyBiceps.value = (log.biceps !== undefined && log.biceps !== null) ? parseFloat(log.biceps).toFixed(1) : '';
-    }
-    
-    const p = state.profile;
-    const initialWeight = parseFloat(p.weight) || 70;
-    const initialMuscle = parseFloat(p.muscle) || 30;
-    const initialFatPct = parseFloat(p.fatPercent) || 20;
-    
-    const dWeight = est.weight - initialWeight;
-    const dMuscle = est.muscle - initialMuscle;
-    const dFat = est.fatPercent - initialFatPct;
-    
-    let summaryHTML = '';
-    if (est.totalLogsCount === 0) {
-      summaryHTML = `尚無歷史紀錄可進行體態推估。目前的數值即為初始設定值。`;
-      if (el.btnApplyEstBody) el.btnApplyEstBody.style.display = 'none';
-    } else {
-      const weightSign = dWeight >= 0 ? '+' : '';
-      const muscleSign = dMuscle >= 0 ? '+' : '';
-      const fatSign = dFat >= 0 ? '+' : '';
-      
-      summaryHTML = `基於 <strong>${est.totalLogsCount}</strong> 天的歷史紀錄累積計算。<br>
-        相較於初始設定：體重 ${weightSign}${dWeight.toFixed(2)} kg，肌肉 ${muscleSign}${dMuscle.toFixed(2)} kg，體脂率 ${fatSign}${dFat.toFixed(1)}%。`;
-      
-      if (el.btnApplyEstBody) el.btnApplyEstBody.style.display = 'flex';
-    }
-    
-    if (el.estSummaryText) el.estSummaryText.innerHTML = summaryHTML;
-
-    // --- Comparison Analysis & Coach Comments ---
-    if (el.dailyComparisonBox) {
-      const actWeight = parseFloat(log.weight);
-      const actMuscle = parseFloat(log.muscle);
-      const actFat = parseFloat(log.fatPercent);
-      
-      const hasActWeight = !isNaN(actWeight) && actWeight > 0;
-      const hasActMuscle = !isNaN(actMuscle) && actMuscle > 0;
-      const hasActFat = !isNaN(actFat) && actFat > 0;
-      
-      const hasAnyActual = hasActWeight || hasActMuscle || hasActFat;
-      
-      if (hasAnyActual) {
-        el.dailyComparisonBox.style.display = 'block';
-        if (el.aiCoachDeepBox) el.aiCoachDeepBox.style.display = 'block';
-        
-        // Reset AI coaching advice text if we switched to a different active date
-        if (window.lastAiCoachFeedbackDate !== currentActiveDate) {
-          if (el.aiCoachDeepResult) {
-            el.aiCoachDeepResult.textContent = '按上方「複製 Prompt」，貼給任何 AI（ChatGPT、Gemini、Claude…），就能得到今天的訓練與營養點評。';
-          }
-        }
-        
-        // Calculate scientific predictions for today (ignoring today's actual inputs)
-        const pred = calculateCumulativeBodyState({ ignoreActiveDateActuals: true });
-        
-        // Determine values & delta strings
-        let dWText = '--';
-        let dWColor = 'var(--text-muted)';
-        if (hasActWeight) {
-          const dW = actWeight - pred.weight;
-          dWText = `${dW >= 0 ? '+' : ''}${dW.toFixed(2)} kg`;
-          if (Math.abs(dW) <= 0.2) {
-            dWColor = 'var(--text-secondary)';
-          } else if (dW < -0.2) {
-            dWColor = 'var(--accent-green)';
-          } else {
-            dWColor = '#ef4444';
-          }
-        }
-        
-        let dMText = '--';
-        let dMColor = 'var(--text-muted)';
-        if (hasActMuscle) {
-          const dM = actMuscle - pred.muscle;
-          dMText = `${dM >= 0 ? '+' : ''}${dM.toFixed(2)} kg`;
-          if (Math.abs(dM) <= 0.1) {
-            dMColor = 'var(--text-secondary)';
-          } else if (dM < -0.1) {
-            dMColor = 'var(--accent-green)';
-          } else {
-            dMColor = '#ef4444';
-          }
-        }
-        
-        let dFText = '--';
-        let dFColor = 'var(--text-muted)';
-        if (hasActFat) {
-          const dF = actFat - pred.fatPercent;
-          dFText = `${dF >= 0 ? '+' : ''}${dF.toFixed(1)} %`;
-          if (Math.abs(dF) <= 0.2) {
-            dFColor = 'var(--text-secondary)';
-          } else if (dF < -0.2) {
-            dFColor = 'var(--accent-green)';
-          } else {
-            dFColor = '#ef4444';
-          }
-        }
-        
-        // Generate Coach Comments
-        let comments = [];
-
-        // Check for Weight Plateau
-        const isPlateau = detectWeightPlateau();
-        if (isPlateau) {
-          el.dailyComparisonBox.classList.add('plateau-warning');
-          comments.push(`⚠️ <strong>代謝平台期警示</strong>：偵測到您的體重在近 14 天內幾乎沒有變動（標準差極小），且您一直維持在卡路里赤字中。這代表新陳代謝發生了代償性適應。建議您適度安排 3-5 天的<b>「飲食回饋期 (Diet Break)」</b>，將卡路里暫時吃回 TDEE 正常值，以活化代謝率與瘦素（Leptin）分泌後，再重新啟動赤字。`);
-        } else {
-          el.dailyComparisonBox.classList.remove('plateau-warning');
-        }
-
-        // 門檻依過去紀錄的單日波動（約 90% 的日子落在這範圍內）：體重 ±0.7 kg、肌肉 ±0.7 kg、體脂 ±1.0%
-        // 落在波動範圍內就不解讀成「變好 / 變差」，避免把量測誤差當成成果
-        if (hasActWeight) {
-          const dW = actWeight - pred.weight;
-          if (dW < -0.7) {
-            comments.push(`💡 <strong>體重</strong>：比估算低 ${Math.abs(dW).toFixed(1)} kg，超過平常的單日波動（約 ±0.7 kg）。常見原因是水分少、前一天吃得少，或有沒記到的活動；看接下來幾天是否持續偏低。`);
-          } else if (dW > 0.7) {
-            comments.push(`💡 <strong>體重</strong>：比估算高 ${dW.toFixed(1)} kg，超過平常的單日波動（約 ±0.7 kg）。可能是水分、鹽分或沒記到的飲食；如果連續幾天都偏高，代表實際攝取比紀錄多。`);
-          } else {
-            comments.push(`💡 <strong>體重</strong>：和估算差 ${dW >= 0 ? '+' : ''}${dW.toFixed(1)} kg，在平常的單日波動內（約 ±0.7 kg）。`);
-          }
-        }
-        
-        if (hasActMuscle) {
-          const dM = actMuscle - pred.muscle;
-          if (dM < -0.7) {
-            comments.push(`💪 <strong>肌肉量</strong>：比估算低 ${Math.abs(dM).toFixed(1)} kg，超過體脂計平常的波動（約 ±0.7 kg）。體脂計的肌肉量很受身體水分影響，連續一兩週都偏低才需要注意蛋白質（目標 ${p.targetProtein}g）和訓練強度。`);
-          } else if (dM > 0.7) {
-            comments.push(`💪 <strong>肌肉量</strong>：比估算高 ${dM.toFixed(1)} kg，超過體脂計平常的波動（約 ±0.7 kg）。單日偏高多半是水分；連續一兩週都偏高，才比較可能是真的增加。`);
-          } else {
-            comments.push(`💪 <strong>肌肉量</strong>：和估算差 ${dM >= 0 ? '+' : ''}${dM.toFixed(1)} kg，在體脂計平常的波動內（約 ±0.7 kg），可視為持平。`);
-          }
-        }
-        
-        if (hasActFat) {
-          const dF = actFat - pred.fatPercent;
-          if (dF < -1.0) {
-            comments.push(`🔥 <strong>體脂率</strong>：比估算低 ${Math.abs(dF).toFixed(1)}%，超過平常的波動（約 ±1%）。家用體脂計受水分影響大，建議固定在早上空腹量，看一兩週的趨勢再下結論。`);
-          } else if (dF > 1.0) {
-            comments.push(`🔥 <strong>體脂率</strong>：比估算高 ${dF.toFixed(1)}%，超過平常的波動（約 ±1%）。家用體脂計受水分影響大，建議固定在早上空腹量，看一兩週的趨勢再下結論。`);
-          } else {
-            comments.push(`🔥 <strong>體脂率</strong>：和估算差 ${dF >= 0 ? '+' : ''}${dF.toFixed(1)}%，在平常的波動內（約 ±1%）。`);
-          }
-        }
-        
-        const commentListHTML = comments.map(c => `
-          <div style="background: rgba(var(--ink-rgb), 0.02); padding: 6px 8px; border-radius: 6px; border-left: 3px solid var(--accent-purple); text-align: left; line-height: 1.5; margin-bottom: 4px;">${c}</div>
-        `).join('');
-        
-        el.dailyComparisonBox.innerHTML = `
-          <div style="font-weight: 700; font-size: 11px; color: var(--accent-purple-light); margin-bottom: 8px; display: flex; align-items: center; gap: 6px;">
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
-              <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
-            </svg>
-            今日實測 vs 科學預測（教練分析）
-          </div>
-          <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 8px; background: rgba(var(--ink-rgb), 0.022); padding: 8px; border-radius: 6px; border: 1px solid rgba(var(--ink-rgb), 0.05);">
-            <div style="text-align: center;">
-              <div style="font-size: 9px; color: var(--text-muted);">體重比較</div>
-              <div style="font-size: 11px; font-weight: 700; color: var(--text-primary);">
-                ${hasActWeight ? actWeight.toFixed(1) + ' kg' : '--'}
-              </div>
-              <div style="font-size: 9px; color: var(--text-muted); scale: 0.9; margin: 1px 0;">預估 ${pred.weight.toFixed(1)}</div>
-              <div style="font-size: 10px; font-weight: 600; color: ${dWColor};">
-                ${dWText}
-              </div>
-            </div>
-            <div style="text-align: center; border-left: 1px solid rgba(var(--ink-rgb), 0.08); border-right: 1px solid rgba(var(--ink-rgb), 0.08);">
-              <div style="font-size: 9px; color: var(--text-muted);">肌肉比較</div>
-              <div style="font-size: 11px; font-weight: 700; color: var(--text-primary);">
-                ${hasActMuscle ? actMuscle.toFixed(1) + ' kg' : '--'}
-              </div>
-              <div style="font-size: 9px; color: var(--text-muted); scale: 0.9; margin: 1px 0;">預估 ${pred.muscle.toFixed(1)}</div>
-              <div style="font-size: 10px; font-weight: 600; color: ${dMColor};">
-                ${dMText}
-              </div>
-            </div>
-            <div style="text-align: center;">
-              <div style="font-size: 9px; color: var(--text-muted);">體脂比較</div>
-              <div style="font-size: 11px; font-weight: 700; color: var(--text-primary);">
-                ${hasActFat ? actFat.toFixed(1) + '%' : '--'}
-              </div>
-              <div style="font-size: 9px; color: var(--text-muted); scale: 0.9; margin: 1px 0;">預估 ${pred.fatPercent.toFixed(1)}%</div>
-              <div style="font-size: 10px; font-weight: 600; color: ${dFColor};">
-                ${dFText}
-              </div>
-            </div>
-          </div>
-          <div style="display: flex; flex-direction: column; gap: 4px;">
-            ${commentListHTML}
-          </div>
-        `;
-      } else {
-        el.dailyComparisonBox.style.display = 'none';
-        if (el.aiCoachDeepBox) el.aiCoachDeepBox.style.display = 'none';
-      }
-    }
-    
-    // Draw/update body shape avatar scanner with the latest parameters
-    if (el.bodyShapeSprite) {
-      const p = state.profile;
-      drawBodyShapeAvatar(p.gender, est.weight, p.height, est.muscle, est.fatPercent);
-      
-      // Calculate ratios and update the 1-9 body shape matrix highlights
-      const heightM = p.height / 100;
-      const stdMuscleBase = heightM * heightM * 22 * 0.4;
-      const currentMuscleRatio = est.muscle / (stdMuscleBase || 28);
-      
-      renderBodyShapeMatrix(p.gender, p.height, currentMuscleRatio, est.fatPercent);
-    }
-  }
 
   // --- UI Update Pipeline ---
   function updateUI() {
@@ -3631,43 +2510,20 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
 
-  // ---- 「如果這樣做」試算：同一套模型，只改變平日的吃法或走路 ----
-  // 平日少吃 r kcal：一週少 5r，換算成每天約 r × 5/7（週末不記錄、照平常習慣）
-  // 每天多走 30 分鐘：用目前體重估算淨消耗（扣掉本來就會消耗的基礎代謝）
-  function renderScenarios(avgDailyIn, avgDailyBalance, currentWeight, loggedDietDays) {
+  // ---- 「想再快一點」試算：只算比照最近這樣多做一件事，會差多少 ----
+  function renderScenarios(avgDailyIn, currentWeight, loggedDietDays) {
     const box = document.getElementById('proj-scenarios');
     if (!box) return;
     if (!loggedDietDays) { box.innerHTML = ''; return; }
     const walk30 = Math.max(0, 3.5 * currentWeight * 0.5 - calculateBmr() / 1440 * 30); // 中速走路 MET≈3.5
-    const kg30 = bal => bal * 30 / KCAL_PER_KG_FAT * FORECAST_DAMP;
-    const fmtKg = v => Math.abs(v) < 0.1 ? '≈ 持平' : `${v > 0 ? '+' : ''}${v.toFixed(1)} kg`;
-    const colorOf = v => Math.abs(v) < 0.1 ? 'var(--text-secondary)' : (v > 0 ? '#ef4444' : 'var(--accent-green)');
-    const inNow = Math.round(avgDailyIn);
+    const kg30 = kcal => kcal * 30 / KCAL_PER_KG_FAT * FORECAST_DAMP;
     const rows = [
-      { icon: '📍', label: `維持現狀（平日平均 ${inNow} kcal）`, bal: avgDailyBalance },
-      { icon: '🍽️', label: '週末每天比平常少吃 500 kcal', bal: avgDailyBalance - 500 * 2 / 7 },
-      { icon: '🚶', label: '週末少吃 500＋每天多走 30 分鐘', bal: avgDailyBalance - 500 * 2 / 7 - walk30 },
-      { icon: '🥗', label: '週末少吃 500＋平日每天少吃 200', bal: avgDailyBalance - 500 * 2 / 7 - 200 * 5 / 7 }
+      ['🚶', '每天多走 30 分鐘', walk30],
+      ['🍽️', '週末每天少吃 500 kcal', 500 * 2 / 7],
+      ['✨', '兩個都做', walk30 + 500 * 2 / 7]
     ];
-    const rowsHTML = rows.map((r, i) => {
-      const v = kg30(r.bal);
-      return `<div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:8px 10px; border-radius:10px; ${i === 0 ? 'background: rgba(var(--ink-rgb), 0.04);' : ''}">
-        <span style="font-size:12px; color: var(--text-primary);">${r.icon} ${r.label}</span>
-        <strong style="font-size:13px; white-space:nowrap; color:${colorOf(v)};">${fmtKg(v)}</strong>
-      </div>`;
-    }).join('');
-    const extraWeek = Math.round(-calculateAdaptiveTdeeOffset() * 5 / 100) * 100;
-    const flatLine = extraWeek >= 300
-      ? `平日吃 ${inNow} kcal 左右是正常份量（日常消耗約 ${getBaseTdee()} kcal）。差距主要來自週末和沒記到的部分，平均每週約 <strong>${extraWeek} kcal</strong>，不需要把平日壓得很低。`
-      : `平日吃 ${inNow} kcal 左右，日常消耗約 ${getBaseTdee()} kcal。`;
-    box.innerHTML = `
-      <div style="margin-top: 16px; padding: 14px; border-radius: 14px; background: linear-gradient(135deg, rgba(15,179,122,0.08), rgba(47,140,255,0.08)); border: 1px solid rgba(15,179,122,0.18);">
-        <div style="font-weight: 700; font-size: 14px; margin-bottom: 4px; color: var(--text-primary);">🎯 如果這樣做，30 天後體重</div>
-        <div style="font-size: 11px; color: var(--text-secondary); margin-bottom: 8px;">用同一套模型試算，週末照平常習慣</div>
-        ${rowsHTML}
-        <div style="font-size: 12px; margin-top: 10px; color: var(--text-primary);">${flatLine}</div>
-        <div style="font-size: 10px; margin-top: 6px; color: var(--text-muted);">每個數字的誤差約 ±0.7 kg，但不同做法之間的差距是比較確定的。</div>
-      </div>`;
+    box.innerHTML = `<div class="fc-box"><h4>⚡ 想再快一點，30 天可以多瘦</h4>${rows.map(([i, t, k]) => `<div class="fc-mark"><span>${i} ${t}</span><em>約 ${kg30(k).toFixed(1)} kg</em></div>`).join('')}
+      <p class="fc-note">依熱量粗估，已打六折，前提是其他習慣不變。</p></div>`;
   }
 
   // ---- 你的進步：只列出真實紀錄裡、超過量測波動的進步 ----
@@ -4865,27 +3721,6 @@ JSON Array Object 結構格式如下，其中 intensity 欄位只能是 'low'、
       updateUI();
     });
 
-    // Apply Estimated Body State event
-    if (el.btnApplyEstBody) {
-      el.btnApplyEstBody.addEventListener('click', () => {
-        if (!lastEstimatedBodyState) return;
-        
-        state.profile.weight = parseFloat(lastEstimatedBodyState.weight.toFixed(2));
-        state.profile.muscle = parseFloat(lastEstimatedBodyState.muscle.toFixed(2));
-        state.profile.fatPercent = parseFloat(lastEstimatedBodyState.fatPercent.toFixed(1));
-        
-        if (el.inputWeight) el.inputWeight.value = state.profile.weight;
-        if (el.inputMuscle) el.inputMuscle.value = state.profile.muscle;
-        if (el.inputFatPercent) el.inputFatPercent.value = state.profile.fatPercent;
-        
-        saveStateToStorage();
-        updateUI();
-        
-        showToast('已成功套用估算體態至您的基本設定！TDEE 與預測已自動更新。', 'success');
-        triggerConfetti();
-      });
-    }
-
     // Save Daily Weight, Muscle, and Fat event
     if (el.btnSaveDailyWeight) {
       el.btnSaveDailyWeight.addEventListener('click', () => {
@@ -4985,7 +3820,7 @@ JSON Array Object 結構格式如下，其中 intensity 欄位只能是 'low'、
       const totalOut = log.workouts.reduce((sum, item) => sum + (parseFloat(item.calories) || 0), 0);
       const netCalories = totalIn - (tdee + totalOut);
 
-      const pred = calculateCumulativeBodyState({ ignoreActiveDateActuals: true });
+      const avg = currentBodyState();
       
       const contextPayload = `
 日期：${currentActiveDate}
@@ -4998,10 +3833,10 @@ JSON Array Object 結構格式如下，其中 intensity 欄位只能是 'low'、
 - TDEE (基本消耗)：${tdee} kcal
 - 今日卡路里淨平衡：${Math.round(netCalories)} kcal
 
-【科學預估值】
-- 預估體重：${pred.weight.toFixed(2)} kg
-- 預估肌肉量：${pred.muscle.toFixed(2)} kg
-- 預估體脂率：${pred.fatPercent.toFixed(1)}%
+【近 7 天平均】
+- 體重：${avg.weight.toFixed(1)} kg
+- 肌肉量：${avg.muscle.toFixed(1)} kg
+- 體脂率：${avg.fatPercent.toFixed(1)}%
 
 【登記實測值】
 - 實測體重：${log.weight ? log.weight + ' kg' : '未登記'}
@@ -5013,7 +3848,7 @@ JSON Array Object 結構格式如下，其中 intensity 欄位只能是 'low'、
 `;
 
       const systemInstruction = `你是一位專業的繁體中文運動健身與營養教練。
-請針對我提供的「今日實測體態數據、科學估算值、今日卡路里餘額、蛋白質與阻力訓練狀態」進行深度而有建設性的復盤點評。
+請針對我提供的「今日實測體態數據、近 7 天平均、今日卡路里餘額、蛋白質與阻力訓練狀態」進行深度而有建設性的復盤點評。
 請用專業、鼓勵且親切的口吻，指出我做得好的地方與需要改進之處，並給出具體可行的建議（例如調整熱量、多攝取蛋白質或補充水份等）。
 回覆字數請控制在 150-250 字之內，以繁體中文回答，不需要使用 JSON 包裝。
 
