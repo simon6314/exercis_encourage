@@ -2375,7 +2375,7 @@ a:hover {
 .fc-col ul { list-style: none; margin: 10px 0 0; padding: 0; }
 .fc-col li { display: grid; grid-template-columns: 1fr auto; font-size: 12px; padding: 5px 0; color: var(--text-secondary); }
 .fc-col li b { color: var(--text-primary); }
-.fc-col li em { grid-column: 2; text-align: right; font-style: normal; font-size: 11px; }
+.fc-col li em { grid-column: 2; text-align: right; font-style: normal; font-size: 11px; line-height: 16px; height: 16px; }
 .fc-box { margin-top: 12px; padding: 14px; border-radius: 14px; background: rgba(var(--ink-rgb), 0.035); font-size: 13px; line-height: 1.6; color: var(--text-primary); }
 .fc-box h4 { font-size: 14px; margin: 0 0 8px; }
 .fc-box p { margin: 8px 0 0; }

@@ -920,16 +920,27 @@ document.addEventListener('DOMContentLoaded', () => {
       if (rate < -0.05 && (!best || rate < best.rate)) best = { rate, from: weeks[i].week, to: shiftDay(weeks[j].week, 6) };
     }
     if (best && best.to > currentActiveDate) best.to = currentActiveDate;
-    // 體重每變 1 kg，其他數字實際跟著變多少（自己的紀錄）；胸圍、手臂圍看不出跟著體重走，視為維持
+    // 腰圍、體脂、肌肉：體重每變 1 kg，實際跟著變多少（自己的紀錄）
     const per = (k, max) => { const p = weeks.filter(w => w[k]).map(w => [w.weight, w[k]]); return p.length >= 8 ? Math.max(0, Math.min(max, lineFit(p))) : 0; };
-    const ratio = { weight: 1, waist: per('waist', 1.2), fatPercent: per('fatPercent', 1), muscle: per('muscle', 0.6), chest: 0, biceps: 0 };
-    const pts = [];
-    for (let i = 0; i < RECENT_DAYS; i++) { const v = bodyVal(shiftDay(currentActiveDate, -i), 'weight'); if (v !== null) pts.push([-i, v]); }
-    const trend = pts.length >= 10 && pts[pts.length - 1][0] <= -21 ? lineFit(pts) * 7 : null; // 近 8 週實際走勢（kg/週），至少橫跨 3 週
-    const nowRate = (trend || 0) * RECENT_KEEP;
-    const at = (key, days, path) => now[key] === null ? null : now[key] + (path === 'best' && best ? best.rate : nowRate) * days / 7 * ratio[key];
+    const ratio = { weight: 1, waist: per('waist', 1.2), fatPercent: per('fatPercent', 1), muscle: per('muscle', 0.6) };
+    // 某段期間的實際走勢（每週變多少），至少 10 筆、橫跨 3 週
+    const trendOf = (key, from, to) => {
+      const pts = [];
+      for (let ds = from, i = 0; ds <= to; ds = shiftDay(ds, 1), i++) { const v = bodyVal(ds, key); if (v !== null) pts.push([i, v]); }
+      return pts.length >= 10 && pts[pts.length - 1][0] - pts[0][0] >= 21 ? lineFit(pts) * 7 : null;
+    };
+    const recentFrom = shiftDay(currentActiveDate, 1 - RECENT_DAYS);
+    const trend = trendOf('weight', recentFrom, currentActiveDate);
+    // 每週變化：胸圍、手臂圍不跟著體重走，各看自己的走勢；其他用體重走勢換算
+    const rate = { now: {}, best: {} };
+    BODY_KEYS.forEach(k => {
+      const own = k === 'chest' || k === 'biceps';
+      rate.now[k] = (own ? trendOf(k, recentFrom, currentActiveDate) || 0 : (trend || 0) * ratio[k]) * RECENT_KEEP;
+      rate.best[k] = !best ? 0 : own ? trendOf(k, best.from, best.to) || 0 : best.rate * ratio[k];
+    });
+    const at = (key, days, path) => now[key] === null ? null : now[key] + rate[path][key] * days / 7;
     const low = weeks.reduce((m, w) => !m || w.weight < m.weight ? w : m, null);
-    return { now, best, ratio, at, low, weeks, trend };
+    return { now, best, at, low, trend };
   }
 
   // ---- 未來的你 ----
@@ -940,7 +951,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const dateTxt = mdText(shiftDay(currentActiveDate, n));
     const col = (path, title, sub) => {
       const w = F.at('weight', n, path), dw = w - F.now.weight;
-      const rows = ['waist', 'fatPercent', 'muscle'].map(k => {
+      const rows = ['waist', 'chest', 'biceps', 'fatPercent', 'muscle'].map(k => {
         const v = F.at(k, n, path); if (v === null) return '';
         const dv = v - F.now[k];
         return `<li><span>${BODY_META[k].name}</span><b>${v.toFixed(1)}${BODY_META[k].unit}</b><em>${Math.abs(dv) < 0.05 ? '持平' : (dv > 0 ? '+' : '−') + Math.abs(dv).toFixed(1)}</em></li>`;
@@ -2128,7 +2139,7 @@ document.addEventListener('DOMContentLoaded', () => {
             tension: 0.3
           },
           ...[['now', '照最近這樣', '#a59db8'], ['best', '照你最好的那段', '#0fb37a']]
-            .filter(([path]) => path === 'now' || (F.best && F.ratio[field]))
+            .filter(([path]) => path === 'now' || F.best)
             .map(([path, name, c]) => ({
               label: name, data: futureSeries(field, path), borderColor: c, backgroundColor: 'transparent',
               borderWidth: 2, borderDash: [5, 5], pointRadius: 0, pointHoverRadius: 4, pointHitRadius: 15, tension: 0
