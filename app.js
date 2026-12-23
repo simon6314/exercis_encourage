@@ -829,7 +829,7 @@ document.addEventListener('DOMContentLoaded', () => {
   // --- Body Projections Engine ---
   // ===== 推估：只用自己的實測紀錄，不用熱量公式 =====
   // 起點 = 近 7 天平均（單日數字會跳）；
-  // 「照最近這樣」= 維持近 7 天平均（回測過，比用熱量或近期斜率去推都準）；
+  // 「照最近這樣」= 近 8 週體重走勢 × 0.3（回測：整段延伸會誇大；取三成時 30 天和「不變」差不多準，60、90 天更準）；
   // 「照你最好的那段」= 過去體重下降最快、至少連續 8 週的實際速度。
   const BODY_KEYS = ['weight', 'muscle', 'fatPercent', 'waist', 'chest', 'biceps'];
   const BODY_META = {
@@ -838,6 +838,7 @@ document.addEventListener('DOMContentLoaded', () => {
   };
   // 回測 6/22～12/23 紀錄的平均誤差（kg）
   const WEIGHT_ERR = { 30: 0.7, 60: 1.2, 90: 1.2 };
+  const RECENT_DAYS = 56, RECENT_KEEP = 0.3;
   const BEST_MIN_WEEKS = 8;
   let forecastDays = 30;
 
@@ -922,9 +923,13 @@ document.addEventListener('DOMContentLoaded', () => {
     // 體重每變 1 kg，其他數字實際跟著變多少（自己的紀錄）；胸圍、手臂圍看不出跟著體重走，視為維持
     const per = (k, max) => { const p = weeks.filter(w => w[k]).map(w => [w.weight, w[k]]); return p.length >= 8 ? Math.max(0, Math.min(max, lineFit(p))) : 0; };
     const ratio = { weight: 1, waist: per('waist', 1.2), fatPercent: per('fatPercent', 1), muscle: per('muscle', 0.6), chest: 0, biceps: 0 };
-    const at = (key, days, path) => now[key] === null ? null : now[key] + (path === 'best' && best ? best.rate * days / 7 * ratio[key] : 0);
+    const pts = [];
+    for (let i = 0; i < RECENT_DAYS; i++) { const v = bodyVal(shiftDay(currentActiveDate, -i), 'weight'); if (v !== null) pts.push([-i, v]); }
+    const trend = pts.length >= 10 && pts[pts.length - 1][0] <= -21 ? lineFit(pts) * 7 : null; // 近 8 週實際走勢（kg/週），至少橫跨 3 週
+    const nowRate = (trend || 0) * RECENT_KEEP;
+    const at = (key, days, path) => now[key] === null ? null : now[key] + (path === 'best' && best ? best.rate : nowRate) * days / 7 * ratio[key];
     const low = weeks.reduce((m, w) => !m || w.weight < m.weight ? w : m, null);
-    return { now, best, ratio, at, low, weeks };
+    return { now, best, ratio, at, low, weeks, trend };
   }
 
   // ---- 未來的你 ----
@@ -946,7 +951,7 @@ document.addEventListener('DOMContentLoaded', () => {
     };
     let html = `<div class="fc-tabs">${[30, 60, 90].map(d => `<button type="button" class="${d === n ? 'on' : ''}" data-days="${d}">${d} 天後</button>`).join('')}</div>
       <div class="fc-date">到 ${dateTxt}，你大概會是：</div>
-      <div class="fc-cols${b ? '' : ' one'}">${col('now', '照最近這樣', '維持這一週的狀態')}${b ? col('best', '照你最好的那段', `${mdText(b.from)}～${mdText(b.to)} 每週少 ${Math.abs(b.rate).toFixed(2)} kg`) : ''}</div>`;
+      <div class="fc-cols${b ? '' : ' one'}">${col('now', '照最近這樣', F.trend === null ? '紀錄還不夠看走勢，先當作維持' : `近 8 週每週${Math.abs(F.trend) < 0.03 ? '幾乎沒變' : `${F.trend > 0 ? '多' : '少'} ${Math.abs(F.trend).toFixed(2)} kg`}`)}${b ? col('best', '照你最好的那段', `${mdText(b.from)}～${mdText(b.to)} 每週少 ${Math.abs(b.rate).toFixed(2)} kg`) : ''}</div>`;
     if (!b) html += `<p class="fc-note">體重紀錄滿 ${BEST_MIN_WEEKS} 週、而且有下降的一段時，這裡會多一欄「照你最好的那段」。</p>`;
     if (b) {
       // 里程碑：照最好的那段速度，什麼時候會到
@@ -966,7 +971,7 @@ document.addEventListener('DOMContentLoaded', () => {
         ${B.mins + 15 < A.mins ? `<p>每週多動 <b>${Math.round((A.mins - B.mins) / 5) * 5} 分鐘</b>，運動量就跟那段時間一樣。</p>` : ''}
         <p class="fc-note">這是當時的實際紀錄，不代表體重下降就是這幾項造成的。</p></div>`;
     }
-    html += `<p class="fc-note">起點是近 7 天平均 ${F.now.weight.toFixed(1)} kg。推估只用你自己的量測紀錄，不用熱量公式。</p>`;
+    html += `<p class="fc-note">起點是近 7 天平均 ${F.now.weight.toFixed(1)} kg。推估只用你自己的量測紀錄，不用熱量公式。「照最近這樣」只取近 8 週走勢的三成，因為短期走勢通常不會一直延續。</p>`;
     box.innerHTML = html;
     box.querySelectorAll('.fc-tabs button').forEach(btn => btn.addEventListener('click', () => { forecastDays = +btn.dataset.days; renderForecast(); }));
   }
