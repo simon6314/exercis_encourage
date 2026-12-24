@@ -1341,5 +1341,14 @@
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.6.2/dist/chart.umd.min.js"></script>
   <!-- JavaScript Application Logic -->
   <script src="app.js?v=20261223c"></script>
+  <script src="back.js?v=20261224a"></script>
+  <script>
+BackNav.init([
+    ['[id^="btn-tab-"].active:not(#btn-tab-dashboard)', '#btn-tab-dashboard'],
+    ['#body-shape-lightbox.active', '#btn-close-lightbox'],
+    ['#sync-modal.active', '#btn-close-sync'],
+    ['#settings-modal.active', '#btn-close-settings'],
+  ]);
+  </script>
 </body>
 </html>
